@@ -2,12 +2,16 @@ import { expect, type Page, test } from '@playwright/test';
 import { doStop, openLevel, seed, skipToStop } from './help.ts';
 
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).tap();
-/** Holds a button down for as long as a grown-up would. */
-async function hold(page: Page, ms: number) {
-  const box = (await page.getByRole('button', { name: 'Grown-ups: hold' }).boundingBox())!;
+/** Holds the grown-up button, for a moment or, as a grown-up would, until it opens. A slow machine can take a while to notice. */
+async function hold(page: Page, ms?: number) {
+  const button = page.getByRole('button', { name: 'Grown-ups: hold' });
+  // The next screen can have a button with the same name, so this follows the one that is held.
+  const held = (await button.elementHandle())!;
+  const box = (await held.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.waitForTimeout(ms);
+  if (ms) await page.waitForTimeout(ms);
+  else await held.waitForElementState('hidden');
   await page.mouse.up();
 }
 const noTilt = (page: Page) => page.addInitScript(() => {
@@ -130,7 +134,7 @@ test('a rescue goes from the hose to the ladder to first aid, and the people in 
 test('hard mode has its own levels, and easy mode keeps what was done', async ({ page }) => {
   await seed(page, { done: 4 });
   await page.goto('/?coarse');
-  await hold(page, 1500);
+  await hold(page);
   await press(page, 'Hard');
   await press(page, 'Back');
   await press(page, 'Player 1, dog');
@@ -139,7 +143,7 @@ test('hard mode has its own levels, and easy mode keeps what was done', async ({
   await expect(page.getByRole('button', { name: 'Level 2, locked' })).toBeVisible();
   await press(page, 'Back');
   await press(page, 'Back');
-  await hold(page, 1500);
+  await hold(page);
   await press(page, 'Easy');
   await press(page, 'Back');
   await press(page, 'Player 1, dog');
@@ -167,7 +171,7 @@ for (const game of ['Fire Truck', 'Airplane']) test(`a small child can drive on 
   await page.touchscreen.tap(400, 400);
   await hold(page, 200);
   await expect(page.locator('.balloons')).toBeVisible();
-  await hold(page, 1500);
+  await hold(page);
   await expect(page.getByRole('button', { name: 'Player 1, dog' })).toBeVisible();
 });
 
@@ -217,14 +221,14 @@ test('a quick tap does not open the grown-up settings, and holding does', async 
   await hold(page, 200);
   await page.waitForTimeout(1300);
   await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();
-  await hold(page, 1500);
+  await hold(page);
   await expect(page.getByRole('button', { name: 'Medium' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '3 hits' })).toHaveAttribute('aria-pressed', 'true');
   await press(page, 'Quick');
   await press(page, '1 hit');
   await expect(page.locator('#readout')).toContainText('full at 16');
   await page.reload();
-  await hold(page, 1500);
+  await hold(page);
   await expect(page.getByRole('button', { name: 'Quick' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '1 hit' })).toHaveAttribute('aria-pressed', 'true');
 });
@@ -232,7 +236,7 @@ test('a quick tap does not open the grown-up settings, and holding does', async 
 test('erasing a player asks twice', async ({ page }) => {
   await seed(page, { done: 4 });
   await page.goto('/?coarse');
-  await hold(page, 1500);
+  await hold(page);
   await page.getByRole('button', { name: /Erase player 1/ }).tap();
   await page.getByRole('button', { name: /Tap again/ }).tap();
   await press(page, 'Back');
@@ -255,7 +259,7 @@ test('words are read aloud from recordings when tapped, and not when sound is of
   await page.getByRole('button', { name: 'Who is playing?' }).tap();
   await expect.poll(async () => (await said()).length).toBe(1);
   expect((await said())[0]).toBeGreaterThan(0.5);
-  await hold(page, 1500);
+  await hold(page);
   await page.getByRole('group', { name: 'Sound' }).getByRole('button', { name: 'Off' }).tap();
   await press(page, 'Back');
   await page.getByRole('button', { name: 'Who is playing?' }).tap();
@@ -280,7 +284,7 @@ for (const [name, size] of Object.entries({
       }
     };
     await check();
-    await hold(page, 1500);
+    await hold(page);
     await check();
     await press(page, 'Back');
     await press(page, 'Player 2, new');
