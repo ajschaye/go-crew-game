@@ -1,6 +1,6 @@
 # Go Crew! preview verification
 
-This record follows the nine concerns in the family review brief. The original numbered wishlist and its extras were unavailable for comparison. This record cannot establish a 435-item completion count.
+The family’s numbered plan and 12 extras are indexed in [the item review](WISHLIST.md). This page covers the nine original review concerns. Software browser results are separate from checks requiring a family device.
 
 | Family concern | What the preview includes | Evidence and remaining checks |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ This record follows the nine concerns in the family review brief. The original n
 | Sound mix | Separate sliders, voice sample, four-second driving mix and quieter background under recorded dialogue | `e2e/home.spec.ts` checks recordings, mute and sample controls. Loudness and clarity still need listening on the family devices. |
 | Repetitive stops | Special calls, up to three custom stops, role swaps, ten harbor routes, two training games and rotating airport requests | `e2e/base.spec.ts` and `e2e/patrol.spec.ts` exercise examples. `tests/preview.test.ts` checks that both craft can steer to every route target. |
 | Hard airport play | Luggage matching, physical bag tags, gate checks, cart requests and fueling | `e2e/base.spec.ts` covers a hard holiday flight and an incorrect lost-item choice followed by a correct one. Difficulty for each child still needs playtesting. |
-| Stop code | Airport assets and movement are in `airfield.ts`. Street incidents are in `streetCall.ts`. Extra tasks are in `bonus.ts`. | `tests/job.test.ts` covers job rules. Browser scenarios exercise the truck, hose, balcony, crash and airport. |
+| Stop code | Airport assets and movement are in `airfield.ts`. Street incidents are in `streetCall.ts`. Extra tasks are in `bonus.ts`. Partner actions and handheld equipment have separate modules. | `tests/job.test.ts` covers job rules. Browser scenarios exercise the truck, hose, balcony, crash and airport. |
 | Download and offline use | Versioned local cache, range requests for sound and a self-contained HTML build | `e2e/storage.spec.ts` checks the cached site offline. First use of the hosted version still needs a connection. |
 | Errors and stalls | In-memory frame times, slow frames, peak drawing work, graphics resets and error counts under More settings | No remote reports or child identifiers. A tab crash or reload clears these figures. |
 | Lost progress | Backup and restore for both picture slots, validation, warnings, smaller progress-only save on quota errors | `tests/save.test.ts`, `tests/preview.test.ts` and `e2e/storage.spec.ts` cover migration, rejected files, quota errors and restore. Different origins do not synchronize. |

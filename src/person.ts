@@ -70,6 +70,18 @@ export class Person extends Group {
     this.mixer.setTime(x * 1.7 + z + 10);
   }
 
+  /** The crew and pilot share their skeleton. Reuse the seated clip for the cab. */
+  sitInCab(face: number): void {
+    if (!this.actions.has('sit')) {
+      const seat = person('pilot').animations.find((clip) => clip.name === 'sit');
+      if (seat) this.actions.set('sit', this.mixer.clipAction(seat));
+    }
+    this.face = this.rotation.y = face;
+    this.rest = { move: 'sit', face };
+    this.play('sit');
+    this.mixer.update(0.3);
+  }
+
   play(name: string, pace = 1): void {
     const next = this.actions.get(name) ?? this.actions.get('idle');
     if (!next) return;

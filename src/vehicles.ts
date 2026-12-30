@@ -1,3 +1,4 @@
+import { finishDeck, instrumentFrame } from './cab.ts';
 import { Group, Mesh, TorusGeometry, type Scene, type PerspectiveCamera } from 'three';
 import { bake, glow } from './bake.ts';
 import { box, paint, lettering } from './models.ts';
@@ -19,6 +20,7 @@ export function tread(wheel: Group) {
   wheel.add(bake(group));
 }
 export function truckCab(ride: Group) {
+  finishDeck(ride);
   const g = new Group();
   for (const s of [-1, 1]) {
     const x = 0.48 * s;
@@ -78,7 +80,7 @@ export function instruments(camera: PerspectiveCamera, truck: boolean) {
   dialGroup.add(strip);
   wheel.position.set(-0.29, -0.42, -1.02);
   dialGroup.position.set(0.31, -0.379, -1.05);
-  dash.add(wheel, dialGroup);
+  dash.add(instrumentFrame(truck), wheel, dialGroup);
   const wiper = new Group();
   wiper.add(box(0.011, 0.63, 0.01, rubber, 0, 0.31, 0));
   wiper.position.set(-0.19, -0.46, -1.14);
@@ -89,8 +91,11 @@ export function instruments(camera: PerspectiveCamera, truck: boolean) {
     t: number,
     visible: boolean,
     h: number,
+    glance = 0,
   ) => {
     dash.visible = visible;
+    if (!visible) return;
+    dash.rotation.y = glance;
     dash.scale.x = Math.min(1, camera.aspect * 1.05);
     wheel.rotation.z = -d.sideSpeed * 0.077;
     shaft.rotation.z = 1.85 - (truck ? d.speed / d.level.speed : h / 34) * 3.7;

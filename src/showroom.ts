@@ -1,3 +1,4 @@
+import { disposeScene } from './scene.ts';
 import { truckCab } from './vehicles.ts';
 import { Person } from './person.ts';
 import { kit } from './crew.ts';
@@ -47,7 +48,10 @@ export class Showroom {
   /** Call once the two vehicles are loaded. Until then only the sky is on show. */
   fill(): void {
     this.color = kit.wear.color;
-    for (const old of this.vehicles) this.scene.remove(old.model);
+    for (const old of this.vehicles) {
+      this.scene.remove(old.model);
+      disposeScene(old.model);
+    }
     this.vehicles = SKIN_IDS.map((id) => ({ id, model: VEHICLES[id]() }));
     const truck = this.vehicles.find((v) => v.id === 'truck');
     if (truck) truckCab(truck.model);

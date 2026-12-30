@@ -72,6 +72,9 @@ test('explorers can get into either vehicle and step out', async ({ page: p }) =
     await tap(p, location);
     await tap(p, name);
     await expect(p.getByText('Tap to step out')).toBeVisible();
+    await tap(p, 'Look around');
+    await expect(p.getByText('Tap to step out')).toBeVisible();
+    await tap(p, 'Look around');
     await tap(p, name);
     await expect(p.getByText(/Find all three/)).toBeVisible();
     await tap(p, 'Back');

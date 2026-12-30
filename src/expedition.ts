@@ -1,5 +1,18 @@
+import { companionSeat, finishDeck } from './cab.ts';
 import { instruments } from './vehicles.ts';
-import { Group, Mesh, PerspectiveCamera, Raycaster, Scene, TorusGeometry, Vector2, Vector3, type WebGLRenderer } from 'three';
+import {
+  Group,
+  Mesh,
+  HemisphereLight,
+  PointLight,
+  PerspectiveCamera,
+  Raycaster,
+  Scene,
+  TorusGeometry,
+  Vector2,
+  Vector3,
+  type WebGLRenderer,
+} from 'three';
 import { bake, glow } from './bake.ts';
 import { buoy, wash, waterfront } from './port.ts';
 import { boatModel, heliModel } from './fleet.ts';
@@ -123,7 +136,9 @@ export class Outing {
     radio(words);
   }
   private seated = false;
-  private seat?: (on: boolean) => void;
+  private seat?: (on: boolean, dt?: number) => void;
+  private lookingRight = false;
+  private glance = 0;
   private visitDepot(airport: boolean) {
     const g = this.world;
     const floor = box(200, 0.2, 160, paint('#748593'), 0, -0.1, 0);
@@ -132,6 +147,7 @@ export class Outing {
     building.position.z = -2;
     g.add(building, floor);
     const ride = airport ? VEHICLES.plane() : VEHICLES.truck();
+    if (!airport) finishDeck(ride);
     ride.rotation.y = Math.PI / 2;
     ride.position.z = airport ? -3.22 : -2;
     if (airport) ride.scale.setScalar(0.79);
@@ -139,9 +155,45 @@ export class Outing {
     this.scene.add(this.camera);
     const show = instruments(this.camera, !airport);
     const state = { sideSpeed: 0, speed: 0, level: { speed: 1, weather: 'day' as const } };
-    this.seat = (on) => {
+    const interior = new Group();
+    const partner = new Person(airport ? 'pilot' : 'partner');
+    const otherSeat = companionSeat(!airport);
+    const ownSeat = companionSeat(!airport);
+    otherSeat.position.set(1.16, 0, 0.02);
+    partner.position.set(1.16, -0.99, -0.34);
+    partner.sitInCab(-2.04);
+    const lining = paint('#354456');
+    const rim = paint(airport ? '#dde2eb' : '#ae2328');
+    interior.add(
+      box(0.12, 0.78, 1.79, lining, 1.62, -0.69, -0.37),
+      box(0.15, 0.083, 1.79, rim, 1.62, -0.3, -0.37),
+      box(0.16, 0.12, 1.79, lining, 1.62, 0.56, -0.37),
+      box(0.1, 0.93, 0.09, lining, 1.62, 0.11, -1.2),
+      box(0.1, 0.93, 0.19, lining, 1.62, 0.11, 0.44),
+      box(2.7, 1.84, 0.06, lining, 0.65, -0.16, 0.58),
+      box(2.7, 0.05, 1.99, lining, 0.65, 0.62, -0.36),
+    );
+    const dome = new PointLight('#ffdfbf', 1.7, 2.8, 1.4);
+    dome.position.set(0.29, 0.39, -0.83);
+    interior.add(otherSeat, ownSeat, partner, dome, new HemisphereLight('#fff6ed', '#d6e7ff', 1.48));
+    interior.traverse((part) => {
+      part.castShadow = false;
+      part.receiveShadow = false;
+    });
+    this.camera.add(interior);
+    this.seat = (on, dt = 0) => {
+      if (!on) {
+        this.lookingRight = false;
+        this.glance = 0;
+      }
+      const turn = this.lookingRight ? 1.32 : 0;
+      this.glance += (turn - this.glance) * (calm() ? 1 : 1 - Math.exp(-dt * 7));
+      interior.visible = on;
+      interior.rotation.y = this.glance;
+      partner.gesture = this.lookingRight ? 'wave' : 'idle';
+      if (on) partner.update(dt);
       ride.visible = !on;
-      show(state, this.clock, on, 0);
+      show(state, this.clock, on, 0, this.glance);
     };
     this.seat(false);
     const items = airport ? [suitcase('#e94136'), trolley('#fab527'), suitcase('#2465c0')] : [airTank(), hoseRoll(), cat()];
@@ -233,7 +285,10 @@ export class Outing {
       action(
         'Look around',
         () => {
-          this.visit = 1 - this.visit;
+          if (this.seated) {
+            this.lookingRight = !this.lookingRight;
+            if (this.lookingRight) radio(airport ? 'Hello, captain!' : 'Ready, partner!');
+          } else this.visit = 1 - this.visit;
         },
         'chip',
         '👀',
@@ -511,8 +566,10 @@ export class Outing {
       this.camera.position.set(this.visit ? pos.x * 0.83 : 0, this.visit ? 3.6 : 7.4, this.visit ? 8 : Math.max(12.8, 14 / aspect));
       this.camera.lookAt(this.visit ? pos.x * 0.83 : 0, 1.1, 0.5);
       if (this.seated) {
+        this.seat?.(true, dt);
         this.camera.position.set(-1, 2, -2);
-        this.camera.lookAt(-10, 1.36, 2.45);
+        const heading = -2.03 + this.glance;
+        this.camera.lookAt(-1 + 10 * Math.sin(heading), 1.36, -2 + 10 * Math.cos(heading));
       } else if (this.drill) {
         this.camera.position.set(0, 5.7, Math.max(12.4, 14 / aspect));
         this.camera.lookAt(0, 1.22, 2.34);

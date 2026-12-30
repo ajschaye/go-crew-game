@@ -1,3 +1,4 @@
+import { finishDeck } from './cab.ts';
 import { crashCall } from './crashCall.ts';
 import { balconyCall } from './balconyCall.ts';
 import { Group, PointLight, Scene, Vector3, type Object3D } from 'three';
@@ -33,6 +34,7 @@ export function streetCall(
   updates: ((seconds: number, dt: number) => void)[],
 ) {
   const truck = VEHICLES.truck();
+  finishDeck(truck);
   const state: {
     ladder: Ladder | null;
     friend: Person | null;
