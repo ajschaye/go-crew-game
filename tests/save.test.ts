@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { finish, isOpen, load, newPlayer, store } from '../src/save.ts';
+
+/** Storage that lasts for one test. */
+const memory = (start: Record<string, string> = {}) => {
+  const kept = new Map(Object.entries(start));
+  return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+};
+const DEFAULTS = { feel: 'gentle', hits: 1, timer: false, sound: true };
+
+describe('load', () => {
+  it('starts empty with the default settings', () => {
+    expect(load(memory())).toEqual({ players: [null, null], settings: DEFAULTS });
+  });
+
+  it('gives back what was stored', () => {
+    const at = memory();
+    const save = load(at);
+    save.players[1] = newPlayer('cat');
+    finish(save.players[1], 'plane', 3);
+    save.settings.hits = 0;
+    store(save, at);
+    expect(load(at)).toEqual(save);
+  });
+
+  it.each([
+    'not json', 'null', '[]', '7', '{"players":7,"settings":[]}',
+    '{"players":[{"picture":"toString"},{"picture":4}],"settings":{"feel":"constructor","hits":2,"timer":1}}',
+  ])('survives a damaged save: %s', (text) => {
+    expect(load(memory({ 'go-crew.save': text }))).toEqual({ players: [null, null], settings: DEFAULTS });
+  });
+
+  it('keeps the good parts of a damaged save and limits the level count', () => {
+    const text = '{"players":[{"picture":"dog","done":{"truck":99,"plane":"2"}}]}';
+    expect(load(memory({ 'go-crew.save': text })).players[0]).toEqual({ picture: 'dog', done: { truck: 10, plane: 0 } });
+  });
+
+  it('works when the browser refuses storage', () => {
+    const refuse = () => { throw new Error('refused'); };
+    expect(load({ getItem: refuse, setItem: refuse }).settings).toEqual(DEFAULTS);
+    expect(() => store(load(memory()), { getItem: refuse, setItem: refuse })).not.toThrow();
+  });
+
+  it('keeps the steering chosen in the tilt test', () => {
+    expect(load(memory({ 'go-crew.feel': 'quick' })).settings.feel).toBe('quick');
+  });
+});
+
+describe('levels', () => {
+  it('open one at a time, and a replay takes nothing away', () => {
+    const p = newPlayer('dog');
+    expect([1, 2].map((n) => isOpen(p, 'truck', n))).toEqual([true, false]);
+    finish(p, 'truck', 1);
+    finish(p, 'truck', 2);
+    finish(p, 'truck', 1);
+    expect([2, 3, 4].map((n) => isOpen(p, 'truck', n))).toEqual([true, true, false]);
+    expect(isOpen(p, 'plane', 2)).toBe(false);
+  });
+});

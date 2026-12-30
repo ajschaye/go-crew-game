@@ -3,7 +3,8 @@
 A 3D web game for kids. Drive a fire truck through big-city streets, or fly a plane between airports. Tilt the
 device to steer, collect what you need, then help people at each stop.
 
-**Status:** Stage 0 of [the plan](docs/PLAN.md). This is a test drive for trying the tilt steering on real devices.
+**Status:** Stage 1 of [the plan](docs/PLAN.md). The home screen, players, levels and settings work. The levels are short
+stand-ins until Stage 2, and there is nothing to do at the end of them until Stage 3.
 
 ## Run it
 
@@ -14,7 +15,7 @@ npm ci
 npm run dev
 ```
 
-On a computer, steer with the left and right arrow keys. Tilt needs a phone or tablet and an HTTPS address, so test it
+Add `?debug` to the address to see the tilt readings and frame rate. On a computer, steer with the left and right arrow keys. Tilt needs a phone or tablet and an HTTPS address, so test it
 on the Vercel site.
 
 | Command | What it does |
@@ -28,8 +29,10 @@ on the Vercel site.
 
 - `src/input/tilt.ts` turns the device's angles into steering. The sensitivity settings are here.
 - `src/input/steering.ts` asks for permission and falls back to touch when there is no tilt.
-- `src/drive.ts` holds the rules of the test drive, with no drawing.
-- `src/scene.ts` draws it with Three.js.
+- `src/skins.ts` names the two games, and `src/models.ts` holds their 3D shapes. The rest of the code treats both alike.
+- `src/save.ts` holds players, progress and settings, all saved on the device only.
+- `src/screens.ts` builds the menus, and `src/showroom.ts` draws the vehicles behind them.
+- `src/play.ts` runs one visit to a level. `src/drive.ts` holds its rules, and `src/scene.ts` draws it.
 
 ## Licence
 

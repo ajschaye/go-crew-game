@@ -1,128 +1,118 @@
 import './style.css';
-import { newDrive, step } from './drive.ts';
+import { WebGLRenderer } from 'three';
+import { setSound } from './audio.ts';
 import { screenAngle, Steering } from './input/steering.ts';
-import { FEEL, type Feel } from './input/tilt.ts';
-import { loadFeel, saveFeel } from './settings.ts';
-import { View } from './scene.ts';
+import { FEEL } from './input/tilt.ts';
+import { Play } from './play.ts';
+import { finish, load, type Player, store } from './save.ts';
+import { grownUpScreen, levelScreen, pickScreen, pictureScreen, whoScreen } from './screens.ts';
+import { Showroom } from './showroom.ts';
+import type { SkinId } from './skins.ts';
 
-const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const canvas = el<HTMLCanvasElement>('view');
-const menu = el('menu');
-const go = el<HTMLButtonElement>('go');
-const pauseButton = el<HTMLButtonElement>('pause');
-const notice = el('notice');
-const hits = el('hits');
-const readout = el('readout');
-const dot = el('dot');
+const canvas = document.getElementById('view') as HTMLCanvasElement;
+const ui = document.getElementById('ui')!;
+const readout = document.getElementById('readout')!;
+/** Add ?debug to the address to see the sensor readings. */
+const debug = new URLSearchParams(location.search).has('debug');
 
-const view = new View(canvas);
+const renderer = new WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const save = load();
 const steering = new Steering(canvas);
-const drive = newDrive();
-let playing = false;
-/** Changes whenever a drive is started or paused, so a start that was interrupted knows to stop. */
-let run = 0;
-let screenLock: WakeLockSentinel | undefined;
+const showroom = new Showroom();
+let play: Play | null = null;
 
-const STRAIGHT_MS = 1200;
-const NO_TILT = 'No tilt here. Hold the left or right side of the screen to steer.';
+function applySettings(): void {
+  steering.feel = save.settings.feel;
+  setSound(save.settings.sound);
+}
+applySettings();
 
-function say(text: string): void {
-  notice.textContent = text;
-  notice.hidden = !text;
+function show(screen: HTMLElement, only: SkinId | null = null): void {
+  play?.close();
+  play = null;
+  showroom.only = only;
+  ui.replaceChildren(screen);
 }
 
-async function play(): Promise<void> {
-  go.disabled = true;
-  await steering.start();
-  go.disabled = false;
-  if (document.hidden) return;
-  const mine = ++run;
-  menu.hidden = true;
-  pauseButton.hidden = false;
-  if (steering.mode === 'tilt') {
-    // The device is often tipped by the tap on GO, so straight ahead is measured just after it.
-    say('Hold it straight...');
-    while (!(await steering.centreOver(STRAIGHT_MS))) {
-      if (mine !== run) return;
-      say('Lift the screen up to face you.');
-    }
-    if (mine !== run) return;
-    say('GO!');
-    setTimeout(() => mine === run && say(''), 700);
-  } else {
-    say(NO_TILT);
-  }
-  playing = true;
-  // Tilting does not count as touching, so without this the screen would dim in the middle of a drive.
-  try {
-    screenLock = await navigator.wakeLock?.request('screen');
-    if (!playing) void screenLock?.release();
-  } catch {
-    // Low power mode can refuse. The game still works.
-  }
+function who(): void {
+  show(whoScreen(save, {
+    play: (slot) => pick(save.players[slot]!),
+    choose: (slot) => show(pictureScreen(save.players[slot ? 0 : 1]?.picture, {
+      chosen(player) {
+        save.players[slot] = player;
+        store(save);
+        pick(player);
+      },
+      back: who,
+    })),
+    grownUps: () => show(grownUpScreen(save, {
+      changed() {
+        store(save);
+        applySettings();
+      },
+      back: who,
+    })),
+  }));
 }
 
-function pause(): void {
-  run++;
-  say('');
-  playing = false;
-  menu.hidden = false;
-  pauseButton.hidden = true;
-  steering.releaseAll();
-  void screenLock?.release();
-  screenLock = undefined;
-}
+const pick = (player: Player): void => show(pickScreen(player, { pick: (skin) => levels(player, skin), back: who }));
 
-go.addEventListener('click', () => void play());
-pauseButton.addEventListener('click', pause);
-document.addEventListener('visibilitychange', () => document.hidden && pause());
+const levels = (player: Player, skin: SkinId): void =>
+  show(levelScreen(player, skin, { play: (level) => start(player, skin, level), back: () => pick(player) }), skin);
 
-steering.feel = loadFeel();
-for (const input of document.querySelectorAll<HTMLInputElement>('input[name=feel]')) {
-  input.checked = input.value === steering.feel;
-  input.addEventListener('change', () => {
-    steering.feel = input.value as Feel;
-    saveFeel(steering.feel);
+function start(player: Player, skin: SkinId, level: number): void {
+  play?.close();
+  play = new Play({
+    skin, level, steering, ui, settings: save.settings,
+    won() {
+      finish(player, skin, level);
+      store(save);
+    },
+    next: () => start(player, skin, level + 1),
+    home: () => levels(player, skin),
   });
+  void play.go();
 }
 
 let width = innerWidth;
 let angle = screenAngle();
 function resize(): void {
-  view.resize(innerWidth, innerHeight);
-  // The screen turned or the phone folded, so "straight ahead" is no longer right. GO sets it again.
+  renderer.setSize(innerWidth, innerHeight, false);
+  // The screen turned or the phone folded, so "straight ahead" is no longer right. Go sets it again.
   // Safari's toolbars change only the height, so they do not pause the game.
-  if (menu.hidden && (innerWidth !== width || screenAngle() !== angle)) pause();
+  if (innerWidth !== width || screenAngle() !== angle) play?.pause();
   width = innerWidth;
   angle = screenAngle();
 }
 addEventListener('resize', resize);
 screen.orientation?.addEventListener('change', resize);
+document.addEventListener('visibilitychange', () => document.hidden && play?.pause());
 resize();
+who();
 
-pauseButton.hidden = true;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
 let last = performance.now();
 let fps = 60;
 let sinceReadout = 1;
+readout.hidden = !debug;
 requestAnimationFrame(function frame(now) {
   const elapsed = Math.max(0.001, (now - last) / 1000);
   last = now;
-  const steer = steering.value;
-  // The sensor can start late. Tilt takes over as soon as it does.
-  if (steering.mode === 'tilt' && notice.textContent === NO_TILT) say('');
-  // A long pause between frames must not jump the truck through a cone.
-  if (playing) step(drive, steer, Math.min(elapsed, 0.05));
-  view.draw(drive);
-  dot.style.left = `${50 + steer.amount * 50}%`;
-  hits.textContent = `Bumps: ${drive.hits}`;
+  const aspect = innerWidth / innerHeight;
+  if (play) {
+    play.frame(renderer, elapsed, aspect);
+    canvas.dataset.x = play.drive.x.toFixed(2);
+  } else {
+    showroom.draw(renderer, still.matches ? 0 : now / 1000, aspect);
+  }
   fps += (1 / elapsed - fps) * 0.05;
   sinceReadout += elapsed;
-  if (sinceReadout > 0.2) {
+  if (debug && sinceReadout > 0.2) {
     sinceReadout = 0;
     readout.textContent =
-      `${steering.mode}  steer ${steer.amount.toFixed(2)}  lean ${steering.lean.toFixed(0)}°  full at ${FEEL[steering.feel]}°\n` +
+      `${steering.mode}  steer ${steering.value.amount.toFixed(2)}  lean ${steering.lean.toFixed(0)}°  full at ${FEEL[steering.feel]}°\n` +
       `beta ${steering.beta.toFixed(0)}  gamma ${steering.gamma.toFixed(0)}  screen ${screenAngle()}° used ${steering.angle}°  ${innerWidth}x${innerHeight}  ${fps.toFixed(0)} fps`;
   }
-  canvas.dataset.x = drive.x.toFixed(2);
   requestAnimationFrame(frame);
 });

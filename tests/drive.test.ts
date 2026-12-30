@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { type Drive, newDrive, ROAD_HALF, type Steer, step, TRUCK_HALF } from '../src/drive.ts';
+import { type Drive, isFinished, newDrive, ROAD_HALF, type Steer, step, TRUCK_HALF } from '../src/drive.ts';
 
 const EDGE = ROAD_HALF - TRUCK_HALF;
 const place = (amount: number): Steer => ({ by: 'place', amount });
 const push = (amount: number): Steer => ({ by: 'push', amount });
-const run = (seconds: number, steer: Steer, d: Drive = newDrive(), dt = 1 / 60) => {
+const run = (seconds: number, steer: Steer, d: Drive = newDrive(1), dt = 1 / 60) => {
   for (let t = 0; t < seconds; t += dt) step(d, steer, dt);
   return d;
 };
 
 describe('tilt', () => {
   it('crosses the whole road quickly, both ways, as often as asked', () => {
-    const d = newDrive();
+    const d = newDrive(1);
     for (let n = 0; n < 5; n++) {
       expect(run(1.2, place(1), d).x).toBeGreaterThan(EDGE * 0.95);
       expect(run(1.2, place(-1), d).x).toBeLessThan(-EDGE * 0.95);
@@ -23,7 +23,7 @@ describe('tilt', () => {
   });
 
   it('settles where it is asked without swinging far past', () => {
-    const d = newDrive();
+    const d = newDrive(1);
     let most = 0;
     for (let n = 0; n < 120; n++) {
       step(d, place(0.5), 1 / 60);
@@ -34,7 +34,7 @@ describe('tilt', () => {
   });
 
   it('ends up in nearly the same place at 60, 30 and 20 frames a second', () => {
-    const at = (dt: number) => run(0.4, place(0.5), newDrive(), dt).x;
+    const at = (dt: number) => run(0.4, place(0.5), newDrive(1), dt).x;
     expect(Math.abs(at(1 / 60) - at(1 / 30))).toBeLessThan(0.3);
     expect(Math.abs(at(1 / 60) - at(1 / 20))).toBeLessThan(0.5);
   });
@@ -48,15 +48,28 @@ describe('a push', () => {
   });
 });
 
-describe('the road', () => {
+describe('a course', () => {
   it('counts each cone once', () => {
-    // Driving straight meets only the middle cone, which is the third, 104 units along.
-    expect(run(6.5, place(0)).hits).toBe(1);
+    const d = newDrive(1);
+    const inTheWay = d.cones.filter((c) => Math.abs(c.x) < 1.4).length;
+    while (!isFinished(d)) step(d, place(0), 1 / 60);
+    expect(inTheWay).toBeGreaterThan(0);
+    expect(d.hits).toBe(inTheWay);
   });
 
-  it('keeps putting cones ahead', () => {
-    const d = run(60, place(0));
-    expect(d.cones.every((c) => c.z > d.distance - 13)).toBe(true);
-    expect(d.cones.at(-1)!.z).toBeGreaterThan(d.distance + 80);
+  it('can be finished without a hit on every level, and gets faster', () => {
+    let last = 0;
+    for (let level = 1; level <= 10; level++) {
+      const d = newDrive(level);
+      while (!isFinished(d)) {
+        // Look only at the next cone, and pass it on the side with more room.
+        const next = d.cones.find((c) => c.z > d.distance - 2.5);
+        const x = next ? next.x + (next.x > 0 ? -2.4 : 2.4) : 0;
+        step(d, place(x / EDGE), 1 / 60);
+      }
+      expect(d.hits).toBe(0);
+      expect(d.speed).toBeGreaterThan(last);
+      last = d.speed;
+    }
   });
 });

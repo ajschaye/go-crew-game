@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { openLevel, seed } from './help.ts';
 
 /** Stands in for the iOS permission question. */
 const permission = (page: Page, answer: 'granted' | 'denied') =>
@@ -42,11 +43,12 @@ const near = (page: Page, x: number) => expect.poll(async () => Math.abs((await 
 
 test('turning left and right again and again always moves the truck, and level brings it back', async ({ page }) => {
   await permission(page, 'granted');
+  await seed(page);
   await page.goto('/');
   await sensor(page);
   await wheel(page, 6);
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toHaveText('GO!');
+  await openLevel(page);
+  await expect(page.locator('.notice')).toHaveText('GO!');
   await near(page, 0);
   for (let n = 0; n < 3; n++) {
     await wheel(page, 45);
@@ -60,10 +62,11 @@ test('turning left and right again and again always moves the truck, and level b
 
 test('rocking the screen forward and back does not steer', async ({ page }) => {
   await permission(page, 'granted');
+  await seed(page);
   await page.goto('/');
   await sensor(page);
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toHaveText('GO!');
+  await openLevel(page);
+  await expect(page.locator('.notice')).toHaveText('GO!');
   for (const degrees of [20, 80, 35]) {
     await pitch(page, degrees);
     await page.waitForTimeout(600);
@@ -73,33 +76,36 @@ test('rocking the screen forward and back does not steer', async ({ page }) => {
 
 test('a flat device is asked to be lifted before the drive starts', async ({ page }) => {
   await permission(page, 'granted');
+  await seed(page);
   await page.goto('/');
   await sensor(page);
   await pitch(page, 4);
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toContainText('Lift the screen');
+  await openLevel(page);
+  await expect(page.locator('.notice')).toContainText('Lift the screen');
   await pitch(page, 50);
-  await expect(page.locator('#notice')).toHaveText('GO!');
+  await expect(page.locator('.notice')).toHaveText('GO!');
   await wheel(page, 40);
   await near(page, 5);
 });
 
 test('tilt takes over when the sensor starts late', async ({ page }) => {
   await permission(page, 'granted');
+  await seed(page);
   await page.goto('/');
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toContainText('No tilt here');
+  await openLevel(page);
+  await expect(page.locator('.notice')).toContainText('No tilt here');
   await sensor(page);
-  await expect(page.locator('#notice')).toBeHidden();
+  await expect(page.locator('.notice')).toBeHidden();
   await wheel(page, 40);
   await near(page, 5);
 });
 
 test('holding a side steers when tilt is refused', async ({ page }) => {
   await permission(page, 'denied');
+  await seed(page);
   await page.goto('/');
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toBeVisible();
+  await openLevel(page);
+  await expect(page.locator('.notice')).toContainText('No tilt here');
   const { width, height } = page.viewportSize()!;
   await page.mouse.move(width * 0.9, height / 2);
   await page.mouse.down();
@@ -111,9 +117,10 @@ test('holding a side steers when tilt is refused', async ({ page }) => {
 
 test('a finger the browser forgot does not hold the truck to one side', async ({ page }) => {
   await permission(page, 'denied');
+  await seed(page);
   await page.goto('/');
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toBeVisible();
+  await openLevel(page);
+  await expect(page.locator('.notice')).toContainText('No tilt here');
   const send = (type: string, id: number, side: number) =>
     page.locator('#view').dispatchEvent(type, { pointerId: id, isPrimary: true, clientX: side * page.viewportSize()!.width, bubbles: true });
   await send('pointerdown', 11, 0.9);
@@ -127,28 +134,15 @@ test('a finger the browser forgot does not hold the truck to one side', async ({
 
 test('turning or folding the screen pauses, and GO sets straight ahead again', async ({ page }) => {
   await permission(page, 'granted');
+  await seed(page);
   await page.goto('/');
   await sensor(page);
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toHaveText('GO!');
+  await openLevel(page);
+  await expect(page.locator('.notice')).toHaveText('GO!');
   await page.setViewportSize({ width: 700, height: 1000 });
-  await expect(page.locator('#menu')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stopped' })).toBeVisible();
   await wheel(page, 15);
-  await page.locator('#go').tap();
-  await expect(page.locator('#notice')).toHaveText('GO!');
+  await page.getByRole('button', { name: 'Go', exact: true }).tap();
+  await expect(page.locator('.notice')).toHaveText('GO!');
   await near(page, 0);
-});
-
-test('steering starts gentle, and a choice in the grown-up controls is remembered', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByLabel('Gentle')).toBeHidden();
-  await page.getByText('Grown-ups: controls').tap();
-  await expect(page.getByLabel('Gentle')).toBeChecked();
-  await expect(page.locator('#readout')).toContainText('full at 35');
-  await page.getByLabel('Quick').tap();
-  await expect(page.locator('#readout')).toContainText('full at 16');
-  await page.reload();
-  await expect(page.locator('#readout')).toContainText('full at 16');
-  await page.getByText('Grown-ups: controls').tap();
-  await expect(page.getByLabel('Quick')).toBeChecked();
 });

@@ -35,8 +35,9 @@ vehicle, scenery, traffic, pickup, sounds and list of tasks. The engine never ch
   has enough, so missing tanks means a longer drive and never a dead end.
 - **Hits:** a parent setting with three choices: 1 hit restarts the level (the default), 3 hits, or no limit.
 - **Losing:** the level restarts from its beginning, even after the first stop.
-- **Progress:** one slot for each child, saved on that device only.
-- **Timer:** off by default, with a setting to turn it on.
+- **Progress:** one slot for each child, found by a picture they pick. No names. Saved on that device only.
+- **Timer:** off by default, with a setting to turn it on. It counts up and never ends a level.
+- **Grown-up settings:** open by holding a button, so a quick tap does not reach them.
 - **Stops:** one in early levels, two or three in later ones.
 
 ## Arrival scenes

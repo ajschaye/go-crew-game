@@ -1,0 +1,145 @@
+import { expect, type Page, test } from '@playwright/test';
+import { openLevel, seed } from './help.ts';
+
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).tap();
+/** Holds a button down for as long as a grown-up would. */
+async function hold(page: Page, ms: number) {
+  const box = (await page.getByRole('button', { name: 'Grown-ups: hold' }).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(ms);
+  await page.mouse.up();
+}
+const noTilt = (page: Page) => page.addInitScript(() => {
+  Object.assign(DeviceOrientationEvent, { requestPermission: async () => 'denied' });
+});
+
+test('each child picks a picture and finds it again after a restart', async ({ page }) => {
+  await page.goto('/');
+  await press(page, 'Player 1, new');
+  await press(page, 'lion');
+  await expect(page.getByRole('button', { name: 'Fire Truck' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Airplane' })).toBeVisible();
+  await press(page, 'Back');
+  await press(page, 'Player 2, new');
+  await expect(page.getByRole('button', { name: 'lion' })).toBeDisabled();
+  await press(page, 'star');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Player 1, lion' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Player 2, star' })).toBeVisible();
+});
+
+test('finishing a level opens the next one, for that game only, and it is saved', async ({ page }) => {
+  await noTilt(page);
+  await seed(page);
+  await page.goto('/');
+  await openLevel(page);
+  await expect(page.getByRole('button', { name: 'You did it!' })).toBeVisible({ timeout: 50_000 });
+  await press(page, 'Home');
+  await expect(page.getByRole('button', { name: 'Level 1, done' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Level 2, open' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Level 3, locked' })).toBeVisible();
+  await press(page, 'Back');
+  await press(page, 'Airplane');
+  await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
+  await page.reload();
+  await press(page, 'Player 1, dog');
+  await press(page, 'Fire Truck');
+  await expect(page.getByRole('button', { name: 'Level 2, open' })).toBeVisible();
+});
+
+test('a locked level does not start', async ({ page }) => {
+  await seed(page);
+  await page.goto('/');
+  await openLevel(page, 'Fire Truck', 5);
+  await expect(page.locator('.hud')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
+});
+
+test('one hit restarts the level when the setting says so', async ({ page }) => {
+  await noTilt(page);
+  await seed(page, { settings: { hits: 1 } });
+  await page.goto('/');
+  await openLevel(page);
+  await expect(page.getByRole('button', { name: 'Crash!' })).toBeVisible({ timeout: 30_000 });
+  await press(page, 'Try again');
+  await expect(page.locator('.status')).toContainText('❤️');
+  await press(page, 'Stop');
+  await press(page, 'Home');
+  await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
+});
+
+test('a quick tap does not open the grown-up settings, and holding does', async ({ page }) => {
+  await page.goto('/?debug');
+  await hold(page, 200);
+  await page.waitForTimeout(1300);
+  await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();
+  await hold(page, 1500);
+  await expect(page.getByRole('button', { name: 'Gentle' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '1 hit' })).toHaveAttribute('aria-pressed', 'true');
+  await press(page, 'Quick');
+  await press(page, '3 hits');
+  await expect(page.locator('#readout')).toContainText('full at 16');
+  await page.reload();
+  await hold(page, 1500);
+  await expect(page.getByRole('button', { name: 'Quick' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '3 hits' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('erasing a player asks twice', async ({ page }) => {
+  await seed(page, { done: 4 });
+  await page.goto('/');
+  await hold(page, 1500);
+  await page.getByRole('button', { name: /Erase player 1/ }).tap();
+  await page.getByRole('button', { name: /Tap again/ }).tap();
+  await press(page, 'Back');
+  await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();
+});
+
+test('words are read aloud when tapped, and not when sound is off', async ({ page }) => {
+  await page.addInitScript(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    speechSynthesis.speak = (line) => { said.push(line.text); };
+  });
+  await seed(page);
+  await page.goto('/');
+  const said = () => page.evaluate(() => (window as unknown as { said: string[] }).said);
+  await page.getByRole('button', { name: 'Who is playing?' }).tap();
+  expect(await said()).toEqual(['Who is playing?']);
+  await hold(page, 1500);
+  await page.getByRole('group', { name: 'Sound' }).getByRole('button', { name: 'Off' }).tap();
+  await press(page, 'Back');
+  await page.getByRole('button', { name: 'Who is playing?' }).tap();
+  expect(await said()).toEqual(['Who is playing?']);
+});
+
+for (const [name, size] of Object.entries({
+  duo: { width: 951, height: 537 }, 'ipad mini': { width: 1133, height: 670 }, 'ipad mini upright': { width: 744, height: 1000 },
+})) {
+  test(`every button is fully on the screen: ${name}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await seed(page, { done: 3 });
+    await page.goto('/');
+    const check = async () => {
+      for (const b of await page.getByRole('button').all()) {
+        const box = (await b.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(size.width);
+        expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+      }
+    };
+    await check();
+    await hold(page, 1500);
+    await check();
+    await press(page, 'Back');
+    await press(page, 'Player 2, new');
+    await check();
+    await press(page, 'Back');
+    await press(page, 'Player 1, dog');
+    await check();
+    await press(page, 'Airplane');
+    await check();
+  });
+}
