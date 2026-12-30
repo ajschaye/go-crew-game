@@ -15,7 +15,7 @@ const noTilt = (page: Page) => page.addInitScript(() => {
 });
 
 test('each child picks a picture and finds it again after a restart', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?coarse');
   await press(page, 'Player 1, new');
   await press(page, 'lion');
   await expect(page.getByRole('button', { name: 'Fire Truck' })).toBeVisible();
@@ -32,7 +32,7 @@ test('each child picks a picture and finds it again after a restart', async ({ p
 test('finishing a level opens the next one, for that game only, and it is saved', async ({ page }) => {
   await noTilt(page);
   await seed(page);
-  await page.goto('/?debug');
+  await page.goto('/?debug&coarse');
   await openLevel(page);
   await skipToStop(page);
   await doStop(page);
@@ -53,7 +53,7 @@ test('finishing a level opens the next one, for that game only, and it is saved'
 test('a level with two stops goes on after the first', async ({ page }) => {
   await noTilt(page);
   await seed(page, { done: 3 });
-  await page.goto('/?debug');
+  await page.goto('/?debug&coarse');
   await openLevel(page, 'Fire Truck', 4);
   await expect(page.locator('.goal')).toContainText('Stop 1 of 2');
   await skipToStop(page);
@@ -69,7 +69,7 @@ test('a level with two stops goes on after the first', async ({ page }) => {
 test('the plane lands at an airport', async ({ page }) => {
   await noTilt(page);
   await seed(page);
-  await page.goto('/?debug');
+  await page.goto('/?debug&coarse');
   await openLevel(page, 'Airplane');
   await skipToStop(page);
   await doStop(page);
@@ -80,7 +80,7 @@ test('the plane lands at an airport', async ({ page }) => {
 test('the child walks the firefighter by touch, and aims the water', async ({ page }) => {
   await noTilt(page);
   await seed(page);
-  await page.goto('/?debug');
+  await page.goto('/?debug&coarse');
   await openLevel(page);
   await skipToStop(page);
   await press(page, 'Control Firefighter');
@@ -104,7 +104,7 @@ test('the child walks the firefighter by touch, and aims the water', async ({ pa
 
 test('a locked level does not start', async ({ page }) => {
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await openLevel(page, 'Fire Truck', 5);
   await expect(page.locator('.hud')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
@@ -113,7 +113,7 @@ test('a locked level does not start', async ({ page }) => {
 test('one hit restarts the level when the setting says so', async ({ page }) => {
   await noTilt(page);
   await seed(page, { done: 2, settings: { hits: 1 } });
-  await page.goto('/');
+  await page.goto('/?coarse');
   // Nobody steers, so this level hits a car within seconds.
   await openLevel(page, 'Fire Truck', 3);
   await expect(page.getByRole('button', { name: 'Crash!' })).toBeVisible({ timeout: 30_000 });
@@ -125,7 +125,7 @@ test('one hit restarts the level when the setting says so', async ({ page }) => 
 });
 
 test('a quick tap does not open the grown-up settings, and holding does', async ({ page }) => {
-  await page.goto('/?debug');
+  await page.goto('/?debug&coarse');
   await hold(page, 200);
   await page.waitForTimeout(1300);
   await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();
@@ -143,7 +143,7 @@ test('a quick tap does not open the grown-up settings, and holding does', async 
 
 test('erasing a player asks twice', async ({ page }) => {
   await seed(page, { done: 4 });
-  await page.goto('/');
+  await page.goto('/?coarse');
   await hold(page, 1500);
   await page.getByRole('button', { name: /Erase player 1/ }).tap();
   await page.getByRole('button', { name: /Tap again/ }).tap();
@@ -162,7 +162,7 @@ test('words are read aloud from recordings when tapped, and not when sound is of
     };
   });
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   const said = () => page.evaluate(() => (window as unknown as { said: number[] }).said);
   await page.getByRole('button', { name: 'Who is playing?' }).tap();
   await expect.poll(async () => (await said()).length).toBe(1);
@@ -181,7 +181,7 @@ for (const [name, size] of Object.entries({
   test(`every button is fully on the screen: ${name}`, async ({ page }) => {
     await page.setViewportSize(size);
     await seed(page, { done: 3 });
-    await page.goto('/');
+    await page.goto('/?coarse');
     const check = async () => {
       for (const b of await page.getByRole('button').all()) {
         const box = (await b.boundingBox())!;

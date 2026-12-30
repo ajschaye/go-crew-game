@@ -44,7 +44,7 @@ const near = (page: Page, x: number) => expect.poll(async () => Math.abs((await 
 test('turning left and right again and again always moves the truck, and level brings it back', async ({ page }) => {
   await permission(page, 'granted');
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await sensor(page);
   await wheel(page, 6);
   await openLevel(page);
@@ -63,7 +63,7 @@ test('turning left and right again and again always moves the truck, and level b
 test('rocking the screen forward and back does not steer', async ({ page }) => {
   await permission(page, 'granted');
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await sensor(page);
   await openLevel(page);
   await expect(page.locator('.notice')).toHaveText('Get the water!');
@@ -77,7 +77,7 @@ test('rocking the screen forward and back does not steer', async ({ page }) => {
 test('a flat device is asked to be lifted before the drive starts', async ({ page }) => {
   await permission(page, 'granted');
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await sensor(page);
   await pitch(page, 4);
   await openLevel(page);
@@ -91,7 +91,7 @@ test('a flat device is asked to be lifted before the drive starts', async ({ pag
 test('tilt takes over when the sensor starts late', async ({ page }) => {
   await permission(page, 'granted');
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await openLevel(page);
   await expect(page.locator('.notice')).toContainText('No tilt here');
   await sensor(page);
@@ -103,7 +103,7 @@ test('tilt takes over when the sensor starts late', async ({ page }) => {
 test('holding a side steers when tilt is refused', async ({ page }) => {
   await permission(page, 'denied');
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await openLevel(page);
   await expect(page.locator('.notice')).toContainText('No tilt here');
   const { width, height } = page.viewportSize()!;
@@ -118,7 +118,7 @@ test('holding a side steers when tilt is refused', async ({ page }) => {
 test('a finger the browser forgot does not hold the truck to one side', async ({ page }) => {
   await permission(page, 'denied');
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await openLevel(page);
   await expect(page.locator('.notice')).toContainText('No tilt here');
   const send = (type: string, id: number, side: number) =>
@@ -135,7 +135,7 @@ test('a finger the browser forgot does not hold the truck to one side', async ({
 test('turning or folding the screen pauses, and GO sets straight ahead again', async ({ page }) => {
   await permission(page, 'granted');
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?coarse');
   await sensor(page);
   await openLevel(page);
   await expect(page.locator('.notice')).toHaveText('Get the water!');

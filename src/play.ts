@@ -96,7 +96,8 @@ export class Play {
   pause(): void {
     if (!this.panel.hidden) return;
     const { arrival } = this;
-    if (arrival && !arrival.active) return;
+    // On the way into or out of a stop there is nothing to pause, and the next panel waits for a tap anyway.
+    if (arrival ? !arrival.active : this.drive.phase !== 'moving') return;
     this.stop();
     const again = () => {
       if (!arrival) return void this.go();

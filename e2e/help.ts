@@ -20,12 +20,20 @@ export async function openLevel(page: Page, game = 'Fire Truck', level = 1): Pro
 
 /** Fills the tanks and clears the road ahead, so a test reaches the stop soon. Needs `?debug` in the address. */
 export async function skipToStop(page: Page): Promise<void> {
-  type Drive = { tanks: number; distance: number; phase: string; traffic: { cars: { meet: number }[] } };
+  type Drive = { tanks: number; distance: number; phase: string; stopAt: number | null; traffic: { cars: { meet: number }[] } };
   await page.waitForFunction(() => (window as unknown as { drive: () => Drive | undefined }).drive()?.distance);
   await page.evaluate(() => {
     const d = (window as unknown as { drive: () => Drive }).drive();
     d.tanks = 99;
-    d.traffic.cars = d.traffic.cars.filter((c) => c.meet < d.distance + 5);
+    d.traffic.cars = [];
+  });
+  // Straight to the last few metres, once the game has chosen where the stop is.
+  await page.waitForFunction(() => {
+    const d = (window as unknown as { drive: () => Drive }).drive();
+    if (d.stopAt === null) return false;
+    d.traffic.cars = [];
+    d.distance = Math.max(d.distance, d.stopAt - 12);
+    return true;
   });
 }
 

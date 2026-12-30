@@ -2,7 +2,7 @@
 
     python art/vehicles.py OUT_DIR [name ...]
 
-Blender's y runs towards the back of each vehicle, so in the game the front points to -z. Paint that the game recolours is
+In the files the front points to +z, and assets.ts turns it round for the game. Paint that the game recolours is
 in a material called "paint". Parts the game moves are their own objects: "blink" and "gear".
 """
 import math

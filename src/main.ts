@@ -14,7 +14,9 @@ const canvas = document.getElementById('view') as HTMLCanvasElement;
 const ui = document.getElementById('ui')!;
 const readout = document.getElementById('readout')!;
 /** Add ?debug to the address to see the sensor readings. */
-const debug = new URLSearchParams(location.search).has('debug');
+const query = new URLSearchParams(location.search);
+const debug = query.has('debug');
+const COARSEST = 0.6;
 
 const renderer = new WebGLRenderer({ canvas, antialias: true });
 let sharpness = Math.min(devicePixelRatio, 2);
@@ -135,6 +137,23 @@ let slow = 0;
 readout.hidden = !debug;
 // Lets the browser tests, and anyone testing by hand, look at the drive.
 if (debug) Object.assign(window, { drive: () => play?.drive, job: () => play?.arrival?.job });
+/** Shadows go once the picture is down to one dot per point, and after that it gets coarser still. */
+function lower(): void {
+  if (sharpness <= 1 && renderer.shadowMap.enabled) {
+    play?.dropShadows();
+    renderer.shadowMap.enabled = false;
+    return;
+  }
+  sharpness = Math.min(sharpness, Math.max(sharpness > 1 ? 1 : COARSEST, sharpness - 0.35));
+  renderer.setPixelRatio(sharpness);
+  renderer.setSize(innerWidth, innerHeight, false);
+}
+// The browser tests run on machines without a graphics chip.
+if (query.has('coarse')) {
+  renderer.shadowMap.enabled = false;
+  sharpness = 0.2;
+  renderer.setPixelRatio(sharpness);
+}
 requestAnimationFrame(function frame(now) {
   const elapsed = Math.max(0.001, (now - last) / 1000);
   last = now;
@@ -148,17 +167,9 @@ requestAnimationFrame(function frame(now) {
   fps += (1 / elapsed - fps) * 0.05;
   // A smooth picture matters more than a sharp one, so give up some sharpness on a device that cannot keep up.
   slow = play && fps < 45 ? slow + elapsed : 0;
-  if (slow > 1.5 && sharpness <= 1 && renderer.shadowMap.enabled) {
-    // Shadows go last. Materials are told, because they were made to expect shadows.
+  if (slow > 1.5) {
     slow = 0;
-    play?.dropShadows();
-    renderer.shadowMap.enabled = false;
-  }
-  if (slow > 1.5 && sharpness > 1) {
-    slow = 0;
-    sharpness = Math.max(1, sharpness - 0.35);
-    renderer.setPixelRatio(sharpness);
-    renderer.setSize(innerWidth, innerHeight, false);
+    lower();
   }
   sinceReadout += elapsed;
   if (debug && sinceReadout > 0.2) {

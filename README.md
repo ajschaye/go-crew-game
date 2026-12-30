@@ -3,8 +3,8 @@
 A 3D web game for kids. Drive a fire truck through big-city streets, or fly a plane between airports. Tilt the
 device to steer, collect what you need, then help people at each stop.
 
-**Status:** Stage 2 of [the plan](docs/PLAN.md). Both games have ten full levels with traffic, tanks and stops. The job at each
-stop is a single tap until Stage 3.
+**Status:** Stage 3 of [the plan](docs/PLAN.md). Both games have ten full levels with traffic, tanks and stops. At each stop the
+child walks a crew member around to put out a fire, help people after a crash, or look after an airplane's passengers.
 
 ## Run it
 
@@ -29,15 +29,20 @@ on the Vercel site.
 
 - `src/input/tilt.ts` turns the device's angles into steering. The sensitivity settings are here.
 - `src/input/steering.ts` asks for permission and falls back to touch when there is no tilt.
-- `src/skins.ts` names the two games, and `src/models.ts` holds their 3D shapes. The rest of the code treats both alike.
+- `src/skins.ts` names the two games, and `src/models.ts` puts their 3D models together. The rest of the code treats both alike.
 - `src/save.ts` holds players, progress and settings, all saved on the device only.
 - `src/screens.ts` builds the menus, and `src/showroom.ts` draws the vehicles behind them.
 - `src/levels.ts` holds the whole difficulty curve. After a change, run `npm test`, which drives every level.
 - `src/traffic.ts` lays out the traffic and tanks so that one lane is always open. `src/drive.ts` holds the other rules.
-- `src/play.ts` runs one visit to a level. `src/scene.ts` draws it, with the streets, sky and stops from `src/places.ts`.
+- `src/play.ts` runs one visit to a level. `src/scene.ts` draws it, with the streets and land from `src/places.ts`.
+- `src/job.ts` holds the rules of a stop: the steps, and where the crew member can walk. `src/arrival.ts` draws it, with
+  people from `src/person.ts`, and fire, smoke and water from `src/effects.ts`.
+- `src/sky.ts` paints the sky and lights everything with it. `src/assets.ts` loads the models and surfaces.
+- `art/` holds the scripts that make those models and surfaces. See [art/README.md](art/README.md).
 - `src/phrases.ts` lists everything the game says. After a change, run `scripts/voice.py` to record it again.
 
 ## Licence
 
 [MIT](LICENSE). The voice clips in `public/voice` were made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a voice
-model under the Apache 2.0 licence. Three.js is under MIT.
+model under the Apache 2.0 licence. Three.js is under MIT. The people and their movements come from CC0 sources, listed in
+[art/README.md](art/README.md).
