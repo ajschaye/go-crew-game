@@ -1,3 +1,4 @@
+import { instruments } from './vehicles.ts';
 import { Group, Mesh, PerspectiveCamera, Raycaster, Scene, TorusGeometry, Vector2, Vector3, type WebGLRenderer } from 'three';
 import { bake, glow } from './bake.ts';
 import { buoy, wash, waterfront } from './port.ts';
@@ -41,6 +42,9 @@ export class Outing {
   arrival = null;
   private scene = new Scene();
   private camera = new PerspectiveCamera(52, 1, 0.1, 260);
+  get phaseName() {
+    return this.o.where;
+  }
   private o: Options;
   private craft = new Group();
   private target = new Group();
@@ -118,6 +122,8 @@ export class Outing {
     this.sign.textContent = words;
     radio(words);
   }
+  private seated = false;
+  private seat?: (on: boolean) => void;
   private visitDepot(airport: boolean) {
     const g = this.world;
     const floor = box(200, 0.2, 160, paint('#748593'), 0, -0.1, 0);
@@ -130,6 +136,14 @@ export class Outing {
     ride.position.z = airport ? -3.22 : -2;
     if (airport) ride.scale.setScalar(0.79);
     g.add(ride);
+    this.scene.add(this.camera);
+    const show = instruments(this.camera, !airport);
+    const state = { sideSpeed: 0, speed: 0, level: { speed: 1, weather: 'day' as const } };
+    this.seat = (on) => {
+      ride.visible = !on;
+      show(state, this.clock, on, 0);
+    };
+    this.seat(false);
     const items = airport ? [suitcase('#e94136'), trolley('#fab527'), suitcase('#2465c0')] : [airTank(), hoseRoll(), cat()];
     this.walking = new Person(airport ? 'crew' : 'firefighter', 0, 4);
     this.scene.add(this.walking);
@@ -137,6 +151,8 @@ export class Outing {
     g.add(search);
     const training = () => {
       this.visit = 0;
+      this.seated = false;
+      this.seat?.(false);
       this.task.hidden = false;
       this.panel.hidden = true;
       this.ended = false;
@@ -179,6 +195,18 @@ export class Outing {
         const point = new Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
         const ray = new Raycaster();
         ray.setFromCamera(point, this.camera);
+        if (this.seated) {
+          this.seated = false;
+          this.seat?.(false);
+          this.tell('Find all three • ' + this.collected.size + ' / 3');
+          return;
+        }
+        if (ray.intersectObject(ride).length && !ray.intersectObject(search).length) {
+          this.seated = true;
+          this.seat?.(true);
+          this.tell('Tap to step out');
+          return;
+        }
         const pos = ray.intersectObject(floor)[0]?.point;
         if (!pos) return;
         const nearest = this.points.find((p) => Math.abs(p.x - pos.x) < 1.5 && pos.z < 3.9);
@@ -188,7 +216,19 @@ export class Outing {
       },
       { signal: this.signal.signal },
     );
-    this.task.append(this.train);
+    this.task.append(
+      this.train,
+      action(
+        airport ? 'Cockpit' : 'Climb in',
+        () => {
+          this.seated = !this.seated;
+          this.seat?.(this.seated);
+          this.tell(this.seated ? 'Tap to step out' : 'Find all three • ' + this.collected.size + ' / 3');
+        },
+        'chip',
+        airport ? '✈️' : '🚒',
+      ),
+    );
     this.task.append(
       action(
         'Look around',
@@ -470,7 +510,10 @@ export class Outing {
       this.drive.x = pos.x;
       this.camera.position.set(this.visit ? pos.x * 0.83 : 0, this.visit ? 3.6 : 7.4, this.visit ? 8 : Math.max(12.8, 14 / aspect));
       this.camera.lookAt(this.visit ? pos.x * 0.83 : 0, 1.1, 0.5);
-      if (this.drill) {
+      if (this.seated) {
+        this.camera.position.set(-1, 2, -2);
+        this.camera.lookAt(-10, 1.36, 2.45);
+      } else if (this.drill) {
         this.camera.position.set(0, 5.7, Math.max(12.4, 14 / aspect));
         this.camera.lookAt(0, 1.22, 2.34);
         this.drill.update(this.clock, dt);
@@ -480,7 +523,14 @@ export class Outing {
           this.collected.add(i);
           this.world.getObjectByName('ring' + i)!.visible = false;
           sounds.tank();
-          this.tell('Found • ' + this.collected.size + ' / 3');
+          this.tell(
+            'Found • ' +
+              this.collected.size +
+              ' / 3 · ' +
+              (this.o.where === 'terminal'
+                ? ['Bag for the belt', 'Cart for bags', 'Lost bag found']
+                : ['Air for breathing', 'Hose for water', 'Cat is safe'])[i],
+          );
           if (this.collected.size === 3) this.finish('You found them all!');
         });
     } else this.seaFrame(dt);

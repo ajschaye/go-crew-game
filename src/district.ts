@@ -9,6 +9,8 @@ import {
   BufferGeometry,
   MeshBasicMaterial,
 } from 'three';
+import { trail } from './discovery.ts';
+import { extraBlock } from './avenue.ts';
 import { bake, glow } from './bake.ts';
 import { box, lettering, paint, TRAFFIC } from './models.ts';
 import { cat, cylinder, navy, white, gold, red, glass, rubber, silver, oval } from './depot.ts';
@@ -75,8 +77,24 @@ function commuter(n: number) {
 }
 
 /** Each city block owns a small set of animated objects. Coordinates never enter the playing lanes. */
-export function dressBlock(block: Group, parts: Group, piece: number, level: number, season: Season, little: boolean) {
+export function dressBlock(block: Group, parts: Group, piece: number, level: number, season: Season, little: boolean, night = false) {
   const side = piece % 2 ? 1 : -1;
+  if (piece % 2 === 0) {
+    const stand = new Group();
+    stand.add(box(1.74, 2.2, 1.23, navy, 0, 1.27, 0), box(2, 0.19, 1.5, red, 0, 2.45, 0));
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 2; j++)
+        stand.add(
+          box(0.42, 0.5, 0.069, j ? white : gold, (i - 1) * 0.5, 0.89 + j * 0.62, 0.64),
+          box(0.27, 0.068, 0.03, navy, (i - 1) * 0.5, 0.97 + j * 0.62, 0.684),
+        );
+    const news = lettering('NEWS', '#ffffff', 1.42, 0.35);
+    news.position.set(0, 2.08, 0.63);
+    stand.add(news);
+    stand.position.set(-side * 10.52, 0.16, -26);
+    stand.rotation.y = side * 0.63;
+    parts.add(stand);
+  }
   const stall = cart();
   stall.position.set(side * 10.74, 0.18, -37);
   parts.add(stall);
@@ -141,6 +159,26 @@ export function dressBlock(block: Group, parts: Group, piece: number, level: num
   if (little) pet.scale.setScalar(2.1);
   const walker = commuter(piece + 2);
   const limbs = walker.children.slice(3);
+  if (level === 10 && piece === 2) {
+    for (const s of [-1, 1]) {
+      parts.add(box(0.46, 8.45, 16.4, navy, s * 9.12, 4.2, -40));
+      for (let n = 0; n < 8; n++) parts.add(box(0.14, 0.32, 1, glow('#ffcb66'), s * 8.85, 2.6, -33 - n * 2));
+    }
+  }
+  if (level === 9) {
+    for (const side of [-1, 1]) {
+      const mast = box(0.53, 14, 0.86, red, side * 9.49, 7, -40);
+      parts.add(mast, box(0.22, 0.36, 48, red, side * 9.49, 1.65, -40));
+      for (const s of [-1, 1]) {
+        const cable = box(0.16, 0.16, 25.5, white, side * 9.41, 7.85, -40 + s * 11);
+        cable.rotation.x = s * 0.49;
+        parts.add(cable);
+        for (let n = 1; n <= 6; n++)
+          parts.add(box(0.068, 11.95 - n * 1.68, 0.069, white, side * 9.42, 7.64 - n * 0.84, -40 + s * 3.1 * n));
+      }
+    }
+  }
+  const update = extraBlock(block, parts, piece, level, little, night);
   walker.position.x = -side * 11.47;
   block.add(taxi, vent, pet, walker);
   return (seconds: number) => {
@@ -162,8 +200,15 @@ export function dressBlock(block: Group, parts: Group, piece: number, level: num
       }
       if (i % 4 === 3) obj.position.z = Math.sin(swing) * 0.56;
     }
-    taxi.position.x = side * (13.6 + ((seconds * 4 + piece * 5) % 27));
-    taxi.rotation.y = (-side * Math.PI) / 2;
+    update(seconds, walker, taxi);
+    if (Math.abs(walker.position.z + block.position.z) < 17) {
+      limbs[2]!.rotation.z = -2.36 + 0.39 * Math.sin(seconds * 7);
+      limbs[3]!.position.set(-0.62, 1.54, 0.13);
+    } else {
+      limbs[2]!.rotation.z = -0.15;
+      limbs[3]!.position.y = 0.785;
+      limbs[3]!.position.x = -0.3;
+    }
     vent.update(seconds, 0.39);
     pet.position.y = 0.19 + Math.max(0, Math.sin(seconds * 2)) * 0.18;
   };
@@ -231,9 +276,11 @@ export function landscape(land: Group, level: number, index: number, season: Sea
       moving.add(box(1.63, 1.45, 4.58, i ? white : red, 0, 1, i * 5), box(1.68, 0.5, 4, glass, 0, 1.2, i * 5));
     moving.position.x = -19;
   }
+  const discover = trail(land, level, index, coast, snow);
   const model = bake(moving);
   land.add(bake(g), model);
   return (t: number) => {
+    discover(t);
     wheel.rotation.z = t * 0.72;
     model.position.z = -28 - 17 * Math.sin(t * 0.45 + index);
   };

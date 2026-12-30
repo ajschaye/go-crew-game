@@ -17,10 +17,17 @@ export const LAY_AHEAD = SIGHT / (1 - PACE.slow);
 
 /** Everything about a vehicle follows from the player's distance, so there is no other state to keep. */
 export type Car = {
-  id: number; kind: Kind; look: number;
+  id: number;
+  kind: Kind;
+  look: number;
   /** The distance at which the player draws level with it. */
   meet: number;
-  pace: number; from: number; to: number; turnStart: number; turnEnd: number; hit: boolean;
+  pace: number;
+  from: number;
+  to: number;
+  turnStart: number;
+  turnEnd: number;
+  hit: boolean;
 };
 export type Tank = { id: number; x: number; at: number; got: boolean };
 /** `lane` is the one kept open. */
@@ -59,8 +66,16 @@ function makeCar(id: number, kind: Kind, lane: number, to: number, meet: number,
   const pace = PACE[kind];
   const [start, end] = TURNS[kind] ?? [1, 0];
   return {
-    id, kind, look, meet, pace, from: LANES[lane]!, to,
-    turnStart: meet - start / (1 - pace), turnEnd: meet - end / (1 - pace), hit: false,
+    id,
+    kind,
+    look,
+    meet,
+    pace,
+    from: LANES[lane]!,
+    to,
+    turnStart: meet - start / (1 - pace),
+    turnEnd: meet - end / (1 - pace),
+    hit: false,
   };
 }
 
@@ -113,7 +128,7 @@ export class Traffic {
     this.next += gap;
     const before = this.lane;
     this.lane = this.neighbour(before);
-    if(this.rows.length>32)this.rows.shift();
+    if (this.rows.length > 32) this.rows.shift();
     this.rows.push({ meet, lane: this.lane });
 
     // The tank is in the open lane, halfway from the last row, so following the tanks is always a safe way through.
@@ -148,6 +163,7 @@ export class Traffic {
         : makeCar(this.count++, kind, lane, kind === 'pull' ? side * KERB : LANES[lane]!, meet, look),
     ];
     if (!open) tries.push(makeCar(this.count++, outer && this.level.mix.stuck ? 'stuck' : 'slow', lane, LANES[lane]!, meet, look));
+    for (const car of tries) if (car.kind === 'pull') car.turnStart += (look % 7) + (this.level.hard ? 6 : 0);
     const fits = tries.find((c) => !this.cars.some((o) => clash(c, o)) && !this.tanks.some((t) => covers(c, t)));
     if (fits) this.cars.push(fits);
   }
@@ -158,8 +174,9 @@ export class Traffic {
    */
   private pickKind(outer: boolean): Kind {
     const { stuck } = this.level.mix;
-    const kinds = (Object.entries(this.level.mix) as [Kind, number][])
-      .filter(([kind]) => (outer ? kind !== 'change' && !(stuck && kind === 'slow') : kind !== 'stuck'));
+    const kinds = (Object.entries(this.level.mix) as [Kind, number][]).filter(([kind]) =>
+      outer ? kind !== 'change' && !(stuck && kind === 'slow') : kind !== 'stuck',
+    );
     let left = this.rand() * kinds.reduce((sum, [, weight]) => sum + weight, 0);
     for (const [kind, weight] of kinds) if ((left -= weight) < 0) return kind;
     return kinds[0]![0];

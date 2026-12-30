@@ -1,3 +1,4 @@
+import { tread, airframe, truckCab } from './vehicles.ts';
 import { Group, Mesh, PointLight, Vector3, type Scene } from 'three';
 import { box, paint, lettering } from './models.ts';
 import { glow } from './bake.ts';
@@ -25,11 +26,15 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
     wipers: Group[] = [];
   const truck = skin === 'truck';
   const reduced = calm();
+  const aircraft = truck ? undefined : airframe(ride, scene);
+  const turnLamps: Mesh[] = [];
+  if (truck) truckCab(ride);
   for (const child of [...ride.children]) {
     if (!(child instanceof Mesh)) continue;
     if (child.name.startsWith('tire_')) wheels.push(pivot(child));
     if (child.name.startsWith('fan_')) fans.push(pivot(child));
   }
+  if (truck && prefs.quality !== 'Speed') wheels.forEach(tread);
   const flash = new PointLight('#ff3e33', 12, 13, 1.55);
   if (truck) {
     flash.position.set(0, 3.1, 2.9);
@@ -47,7 +52,9 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
       wiper.position.set(0.44 * s, 1.61, -3.7);
       wiper.add(box(0.025, 0.65, 0.02, paint('#151617'), 0, 0.3, 0));
       wiper.rotation.x = 0.224;
-      ride.add(led, bar, brake, wiper);
+      const amber = box(0.146, 0.088, 0.08, glow('#ffaf13'), s * 0.86, 1.12, 3.49);
+      turnLamps.push(amber);
+      ride.add(led, bar, brake, wiper, amber);
       wipers.push(wiper);
       lights.push(led, bar);
       controls.push(brake);
@@ -97,12 +104,14 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
     for (const w of wheels) {
       w.rotation.order = 'YXZ';
       w.rotation.y = w.position.z < 0 ? -turn * 0.28 : 0;
-      w.rotation.x = -distance / 0.468;
+      w.rotation.x = -distance / (0.52 * ride.scale.x);
     }
     for (const f of fans) f.rotation.z = seconds * 33 + distance * 2;
     for (const w of wipers) w.rotation.z = drive.level.weather === 'rain' && !reduced ? Math.sin(seconds * 5) * 0.9 : 1.28;
+    turnLamps.forEach((lamp, i) => (lamp.visible = (prefs.steady || Math.sin(seconds * 8) > 0) && turn * (i ? 1 : -1) > 0.18));
+    aircraft?.(drive, height, seconds, dt);
     const blink = prefs.steady || Math.sin(seconds * 12) > 0;
-    lights.forEach((l, i) => (l.visible = prefs.steady || (truck ? i < 2 === blink : Math.sin(seconds * 4) > -0.7)));
+    lights.forEach((l, i) => (l.visible = prefs.steady || (truck ? i < 2 === blink : true)));
     flash.color.set(blink ? '#ff2813' : '#406bff');
     flash.intensity = drive.level.weather === 'night' ? 55 : 19;
     if (truck) controls.forEach((c) => (c.visible = braking || drive.time < drive.safeUntil));

@@ -1,3 +1,4 @@
+import { RescueCamera } from './rescueCamera.ts';
 import { Airfield, DOOR } from './airfield.ts';
 import { flurry } from './district.ts';
 import { Assignment } from './bonus.ts';
@@ -76,9 +77,7 @@ export class Arrival {
   private weather: Weather;
   private keys = new Set<string>();
   private touching: number | null = null;
-  private look = new Vector3();
-  private eye = new Vector3();
-  private settled = false;
+  private framing = new RescueCamera();
   private stops = new AbortController();
   private flames: Flame[] = [];
   private lastWork = 0;
@@ -128,7 +127,8 @@ export class Arrival {
     this.partner.speed = 2.7;
     this.marker = makeMarker();
     this.scene.add(this.crew, this.partner, this.marker);
-    if (kind === 'airport') this.airfield = new Airfield(this.scene, this.job, this.people, this.updates, this.level, this.weather);
+    if (kind === 'airport')
+      this.airfield = new Airfield(this.scene, this.job, this.people, this.updates, this.level, this.weather, this.extra);
     else {
       const call = streetCall(kind, this.scene, this.job, this.partner, level, weather, activity, this.extra, this.updates);
       this.truck = call.truck;
@@ -184,6 +184,7 @@ export class Arrival {
   }
 
   /** A touch on the ground says where to walk. With the hose on, it says where the water goes. */
+  activate?: () => void;
   private point(e: PointerEvent): void {
     const ray = new Raycaster();
     ray.setFromCamera(
@@ -201,7 +202,14 @@ export class Arrival {
           Math.abs(((screen.x + 1) * innerWidth) / 2 - e.clientX) < 70 &&
           Math.abs(((1 - screen.y) * innerHeight) / 2 - e.clientY) < 100
         ) {
-          this.job.to = { ...target };
+          if (
+            e.type === 'pointerdown' &&
+            this.isNear() &&
+            !this.extra.waiting(this.job) &&
+            !(this.job.hard && ['bags', 'load'].includes(current(this.job)!.id))
+          )
+            this.activate?.();
+          else this.job.to = { ...target };
           return;
         }
       }
@@ -235,6 +243,7 @@ export class Arrival {
       const waiting = this.extra.waiting(job);
       this.extra.update(job, dt);
       const done = waiting ? null : stepJob(job, dt, push);
+      if (working && job.count > count && (step?.id === 'bags' || step?.id === 'load')) sounds.conveyor();
       if (working && job.count > count && step?.id === 'bags') this.airfield!.bagToCart(job.count - 1);
       if (working && job.count > count && step?.id === 'load') this.airfield!.bagToBelt(job.count - 1);
       if (done) this.finished(done);
@@ -270,6 +279,21 @@ export class Arrival {
     );
     crew.update(dt);
     if (this.friend && this.follows) this.follow(this.friend);
+    if (this.partner.attention && !this.partner.attention.userData.fixed && !(this.partner.attention as Person).talking)
+      this.partner.attention = undefined;
+    if (this.crew.attention && !(this.crew.attention as Person).talking) this.crew.attention = undefined;
+    if (this.friend)
+      this.friend.gesture =
+        job.mode === 'done'
+          ? 'wave'
+          : aboard && step?.id === 'save' && job.mode === 'watch'
+            ? 'hold'
+            : this.balcony && !this.follows
+              ? 'wave'
+              : 'idle';
+    this.partner.gesture = job.mode === 'done' ? 'wave' : job.mode === 'walk' && job.time > 4 && !this.isNear() ? 'point' : 'idle';
+    if (this.partner.gesture === 'point' && step)
+      this.partner.rest.face = Math.atan2(step.at.x - this.partner.position.x, step.at.z - this.partner.position.z);
     this.partner.update(dt);
     if (!this.aboard() && this.partner.position.distanceToSquared(crew.position) < 0.39) {
       const delta = this.partner.position.x < crew.position.x ? -1 : 1;
@@ -279,6 +303,8 @@ export class Arrival {
     if (this.friend) this.friend.update(dt);
     for (const update of this.updates) update(seconds, dt);
     this.flames.forEach((f, n) => {
+      f.visible = !!job.fires[n];
+      if (!f.visible) return;
       f.life = job.fires[n]!.life;
       f.update(seconds);
     });
@@ -290,7 +316,18 @@ export class Arrival {
   }
   frame(renderer: WebGLRenderer, seconds: number, dt: number, aspect: number): void {
     this.advance(seconds, dt);
-    this.aimCamera(dt, aspect);
+    this.framing.update(
+      dt,
+      aspect,
+      this.camera,
+      this.job,
+      this.extra,
+      this.aboard(),
+      this.ladder,
+      this.truck,
+      this.balcony,
+      this.bucketView,
+    );
     useSky(renderer, this.scene, this.weather);
     renderer.render(this.scene, this.camera);
   }
@@ -314,7 +351,11 @@ export class Arrival {
   /** Makes them move their hands while they speak. */
   talk(who: Speaker, seconds: number): void {
     const one = this.speaker(who);
-    if (one) one.talking = seconds;
+    if (one) {
+      one.talking = seconds;
+      for (const listener of [this.partner, this.crew, this.friend])
+        if (listener) listener.attention = listener !== one ? one : undefined;
+    }
   }
 
   private speaker(who: Speaker): Person | null {
@@ -324,60 +365,6 @@ export class Arrival {
     return this.friend;
   }
 
-  private aimCamera(dt: number, aspect: number): void {
-    const { job } = this;
-    const [eye, look] = [new Vector3(), new Vector3()];
-    // A tall, narrow screen sees less to the sides, so it stands further back.
-    const back = aspect < 1.15 ? 1.45 : 1;
-    const bonus = this.extra.waiting(job) ? current(job)?.id : null;
-    if (bonus === 'ramp') {
-      eye.set(-5.85, 3.45, 12 * back);
-      look.set(-5.85, 1.5, 4.7);
-    } else if (bonus === 'close') {
-      eye.set(-4.6, 5.1, 14 * back);
-      look.set(0.15, 1.8, 2.25);
-    } else if (bonus === 'tool') {
-      eye.set(2, 5.6, 12 * back);
-      look.set(6.2, 1, -1);
-    } else if (bonus === 'hose' || bonus === 'spray') {
-      eye.set(-1, 4.2, 6 * back);
-      look.set(-4, 1, -3.4);
-    } else if (job.mode === 'spray') {
-      eye.set(2.6, 3.2, 8.4 * back);
-      look.set(3.2, 6.5, WALL_Z);
-    } else if (this.aboard()) {
-      const { x, y, z } = this.ladder!.bucket.position.clone().applyMatrix4(this.truck!.matrixWorld);
-      // Near the bucket when somebody has to be helped, and further back to see the ladder work.
-      const close = current(job)?.id === 'save' && job.mode !== 'watch';
-      eye.set(x + (close ? 1.8 : 3.4), y * 0.7 + (close ? 3 : 2.6), z + (close ? 6 : 11) * back);
-      look.set(x + (close ? 0.2 : -1.2), y * 0.85 + 0.9, z - 1);
-      if (this.bucketView) {
-        eye.set(x + 0.72, y + 1.58, z + 0.65);
-        look.copy(this.balcony!).add(new Vector3(0, 0.95, 0));
-      }
-    } else if (job.kind === 'airport') {
-      const watching = job.mode === 'watch';
-      // Follow the baggage car while it fetches more bags.
-      const car = watching && current(job)?.id === 'bags' ? 7 : 0;
-      eye.set(watching ? -9.5 + car : job.x * 0.75 - 2.2, watching ? 3.6 : 4.1, (watching ? 13.5 : job.z + 8.2) * back);
-      look.set(watching ? -9.2 + car * 1.3 : job.x * 0.85 - 1, 1.7, watching ? 0 : job.z - 3);
-    } else {
-      eye.set(job.x * 0.72, 4.1, job.z + 8.3 * back);
-      look.set(job.x * 0.82 + 0.5, 1.75, job.z - 3.4);
-    }
-    const ease = this.settled ? 1 - Math.exp(-dt * 3.2) : 1;
-    this.settled = true;
-    this.eye.lerp(eye, ease);
-    this.look.lerp(look, ease);
-    // Wide enough to see from the firefighter up to the highest flame.
-    this.camera.fov += ((job.mode === 'spray' ? 55 : 46) - this.camera.fov) * ease;
-    this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
-    this.camera.position.copy(this.eye);
-    this.camera.lookAt(this.look);
-  }
-
-  /** Sounds while something is being done. */
   private work(seconds: number): void {
     const { job } = this;
     const busy = job.mode === 'spray' ? !!job.aim : job.mode === 'act' && current(job)?.id === 'door';
@@ -686,8 +673,11 @@ export class Arrival {
     this.held = [nozzle, hose, water];
     const [tip, outlet] = [new Vector3(), new Vector3(-9.2, 0.98, -0.92)];
     this.stored.hose?.removeFromParent();
-    this.updates.push((seconds) => {
+    let pressure = 0;
+    this.updates.push((seconds, dt) => {
       if (!hose.parent) return;
+      pressure = Math.max(0, Math.min(1, pressure + dt * (this.job.aim ? 3 : -2)));
+      nozzle.rotation.x = 0.1 + pressure * 0.038 * Math.sin(seconds * 29);
       nozzle.getWorldPosition(tip);
       const { x, z } = this.job;
       const flat =
@@ -702,10 +692,10 @@ export class Arrival {
               tip.clone(),
             ]
           : [outlet, tip.clone()];
-      hose.geometry.bend(flat, this.job.aim ? 1 : 0);
+      hose.geometry.bend(flat, pressure);
       const { aim } = this.job;
       water.visible = this.job.mode === 'spray' && !!aim;
-      if (aim) water.update(seconds, tip, new Vector3(aim.x, aim.y, WALL_Z + 0.15));
+      if (aim) water.update(seconds, tip, new Vector3(aim.x, aim.y, WALL_Z + 0.15), pressure);
     });
   }
 

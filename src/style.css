@@ -1119,3 +1119,127 @@ html[data-offline='ready'] .advanced:after {
   border-radius: 10px;
   font-size: 14px;
 }
+
+/* Keep the route geometry and the live buttons in the same coordinate system. */
+.chart {
+  position: relative;
+}
+.atlas {
+  position: relative;
+  width: min(954px, calc(100vw - 38px));
+  margin: auto;
+  border: 3px solid #fff9d9;
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow:
+    0 6px 0 #0b2b54,
+    0 10px 18px #00193666;
+}
+.cartography {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.atlas .tiles {
+  width: 100%;
+  gap: clamp(14px, 3.6vh, 35px) 0;
+  padding: clamp(6px, 1.5vh, 14px) 0;
+  justify-items: center;
+}
+.atlas .level {
+  width: 84%;
+  padding: 2px;
+  min-height: clamp(60px, 10vh, 106px);
+  box-shadow: 0 4px 0 #19325599;
+}
+.atlas .level.locked {
+  background: #163559f7;
+}
+.atlas .level.done {
+  color: #053b3f;
+}
+.pins {
+  position: absolute;
+  left: 3%;
+  top: 0;
+  background: #082443ea;
+  padding: 7px 12px;
+  border-radius: 20px;
+  font-size: clamp(16px, 3vh, 28px);
+}
+.goal:not(.says)[data-guide]:not([data-guide=''])::after {
+  content: attr(data-guide);
+  padding-left: 0.45em;
+  color: #ffe355;
+}
+.loading::after {
+  content: '';
+  display: block;
+  height: 8px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #128cd6, #ffcd3a, #128cd6);
+  background-size: 200%;
+}
+@keyframes loading {
+  to {
+    background-position: 200% 0;
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading::after {
+    animation: loading 1.3s linear infinite;
+  }
+  .chart:not(.calm) {
+    animation: reveal 0.25s ease-out;
+  }
+}
+@media (max-width: 700px) {
+  .atlas .level {
+    width: 94%;
+    border-radius: 14px;
+  }
+  .atlas .level small {
+    font-size: 10px;
+    white-space: normal;
+  }
+  .pins {
+    max-width: 21vw;
+    font-size: 12px;
+    left: 0;
+  }
+}
+@media (max-height: 480px) {
+  .chart .resume {
+    font-size: 19px;
+    min-height: 48px;
+    padding: 4px 18px;
+  }
+  .atlas .level {
+    min-height: 52px;
+  }
+}
+.playback {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+}
+.playback progress {
+  accent-color: #ffd95d;
+  width: clamp(64px, 22vw, 290px);
+}
+@media (max-height: 540px) {
+  .reel img {
+    height: 60vh;
+  }
+}
+.notice:not([hidden]) {pointer-events:auto;cursor:pointer}
+.at-stop:has(.goal.says) .notice {pointer-events:none}

@@ -1,3 +1,4 @@
+import { carX } from './traffic.ts';
 import { action } from './controls.ts';
 import { Highlights } from './replay.ts';
 import { radio } from './audio.ts';
@@ -50,7 +51,15 @@ type Options = {
   trip?: Trip;
   team?: [string, string];
   driver?: (leg: number) => void;
-  won: (result: { clean: boolean; night: boolean; photo?: string; fires: number; flights: number; people: number }) => void;
+  won: (result: {
+    clean: boolean;
+    bonus: boolean;
+    night: boolean;
+    photo?: string;
+    fires: number;
+    flights: number;
+    people: number;
+  }) => void;
   next: () => void;
   home: () => void;
 };
@@ -60,10 +69,20 @@ export class Play {
   drive: Drive;
   /** The scene at a stop, while there is one. */
   arrival: Arrival | null = null;
+  get phaseName() {
+    return this.o.skin;
+  }
   private o: Options;
   private view: DriveView;
   private memories = new Highlights();
+  private firstThree = 0;
+  private get challenge() {
+    return this.o.mode === 'hard' && !this.noLoss;
+  }
   private score = { people: 0, flights: 0, fires: 0 };
+  private lastRoad = -1;
+  private lastAmbient = -1;
+  private gear = 0;
   private lastRain = 0;
   private quick = false;
   private deck = h('div', { class: 'dashboard' });
@@ -100,6 +119,9 @@ export class Play {
     this.drive = this.fresh();
     this.view = new DriveView(o.skin, o.level, this.drive.level.weather, false, this.o.trip);
     this.notice.setAttribute('role', 'status');
+    this.notice.onclick = () => {
+      if (this.notice.textContent) radio(this.notice.textContent);
+    };
     this.hud = h(
       'div',
       { class: 'hud' },
@@ -160,6 +182,20 @@ export class Play {
     this.panel.hidden = true;
     this.hud.hidden = false;
     this.say('Get ready...');
+    if (!this.toldGoal) {
+      if (skin === 'truck') sounds.dispatch();
+      else sounds.start();
+      const call = callFor(skin, this.o.level, this.drive.leg, this.o.trip);
+      const intro = this.tour
+        ? 'Free ride'
+        : skin === 'plane'
+          ? 'Flying to ' + routes.plane[this.o.level - 1]!
+          : this.o.level === 1 && call === 'fire'
+            ? 'Go Crew! Fire at the bakery!'
+            : STOPS[call] + ' · ' + routes.truck[this.o.level - 1]!;
+      this.say(intro);
+      radio(intro);
+    }
     await steering.start();
     if (mine !== this.run) return;
     if (steering.mode === 'tilt') {
@@ -174,16 +210,24 @@ export class Play {
     } else {
       this.say(NO_TILT);
     }
-    void speak(this.toldGoal ? 'Go!' : SKINS[skin].collect);
+    if (this.toldGoal) void speak('Go!');
+    else if (!this.tour)
+      setTimeout(() => {
+        if (this.driving && mine === this.run && this.drive.stopAt === null) void speak(SKINS[skin].collect);
+      }, 2150);
     if (!this.toldGoal) {
       setTimeout(() => {
         if (this.run !== mine || !this.driving || this.drive.stopAt !== null) return;
         const place = routes[skin][this.o.level - 1]!;
         const call = callFor(skin, this.o.level, this.drive.leg, this.o.trip);
-        const title = this.tour ? 'Free ride' : STOPS[call] + ' · ' + place;
+        const title = this.tour
+          ? 'Free ride'
+          : call === 'fire' && this.o.level === 1
+            ? 'Fire at the bakery!'
+            : STOPS[call] + ' · ' + place;
         this.tell(title, mine);
-        radio(title);
-      }, 2300);
+        if (this.challenge && this.drive.leg === 1) radio('Try to collect the first three in a row!');
+      }, 3900);
     }
     this.toldGoal = true;
     this.driving = true;
@@ -201,7 +245,8 @@ export class Play {
       this.panel.hidden = true;
       this.control();
     };
-    this.ask([heading('Stopped'), button('Go!', again, { class: 'red big' }), this.homeButton()]);
+    const centre = !arrival && this.o.steering.mode === 'tilt' ? [action('Recenter & go', again, 'chip', '🎯')] : [];
+    this.ask([heading('Stopped'), button('Go!', again, { class: 'red big' }), ...centre, this.homeButton()]);
   }
 
   /** Leaves the level for good. */
@@ -224,6 +269,23 @@ export class Play {
   frame(renderer: WebGLRenderer, seconds: number, elapsed: number, aspect: number): void {
     const { steering, settings, catchUp } = this.o;
     this.hum(seconds);
+    if (this.driving) {
+      const truck = this.o.skin === 'truck',
+        d = this.drive;
+      if (truck && Math.floor(d.speed / 7) > this.gear) sounds.gear();
+      this.gear = Math.floor(d.speed / 7);
+      if (seconds > this.lastRoad) {
+        if (truck) sounds.roll(Math.floor(d.distance / 22) % 3);
+        else sounds.rush(d.distance - d.legStart < 45 ? 0.16 : 0.045);
+        this.lastRoad = seconds + (truck ? 0.66 : 1);
+      }
+      if (seconds > this.lastAmbient) {
+        if (truck) sounds.city();
+        if (truck && d.level.weather === 'day') sounds.birds();
+        sounds.rush(0.025);
+        this.lastAmbient = seconds + 7.2;
+      }
+    }
     if (this.drive.level.weather === 'rain' && seconds - this.lastRain > 1 && this.panel.hidden) {
       sounds.rain();
       this.lastRain = seconds;
@@ -234,7 +296,8 @@ export class Play {
       const fast = scene.active && scene.job.mode === 'watch' ? (this.quick ? 7 : scene.job.kind === 'airport' ? 1.85 : 1) : 1;
       for (let i = 1; i < fast; i++) scene.advance(seconds, dt * Math.min(1, fast - i));
       scene.frame(renderer, seconds, dt, aspect);
-      if (scene.active) this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
+      if (scene.active || (scene.job.mode === 'done' && this.panel.hidden))
+        this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
       this.guide(elapsed);
       this.showBubble(elapsed);
       this.showStick();
@@ -247,18 +310,27 @@ export class Play {
       // A long pause between frames must not jump the vehicle through another.
       let stopped = false;
       for (let left = Math.min(elapsed, catchUp); left > 0 && !stopped; left -= 0.05) {
+        if (
+          this.challenge &&
+          this.firstThree >= 0 &&
+          this.firstThree < 3 &&
+          drive.traffic.tanks.some((t) => !t.got && t.at < drive.distance - 2.61)
+        )
+          this.firstThree = -1;
         const now = step(drive, steering.value, Math.min(left, 0.05));
         if (now.hit) {
           sounds.bump();
           if (!calm()) this.lives.animate([{ transform: 'scale(1.1)' }, { transform: 'scale(1)' }], 250);
         }
         if (now.tank) {
+          if (this.challenge && this.firstThree >= 0 && this.firstThree < 3) this.firstThree++;
           sounds.tank();
           if (!this.tour && !calm()) this.goal.animate([{ transform: 'scale(1.16)' }, { transform: 'scale(1)' }], 310);
         }
         if (now.full) {
           const call = callFor(this.o.skin, this.o.level, drive.leg, this.o.trip);
-          void speak(STOPS[call]);
+          if (call === 'rescue') radio('Up here! I’m on the balcony!');
+          else void speak(STOPS[call]);
           this.tell(STOPS[call] + '  •  ' + routes[this.o.skin][this.o.level - 1], this.run);
         }
         stopped = now.stopped || (!this.noLoss && !!settings.hits && drive.hits >= settings.hits);
@@ -289,7 +361,12 @@ export class Play {
         {
           tune: waiting ? null : skin,
           siren: truck && !waiting ? 1 : 0,
-          engine: { kind: skin, speed: driving ? Math.min(1, drive.speed / 28) : 0, loud: waiting ? 0.4 : 1 },
+          enclosed: truck && [6, 9, 10].includes(this.o.level) && drive.distance % 66 > 32 && drive.distance % 66 < 48,
+          engine: {
+            kind: skin,
+            speed: driving ? Math.min(1, drive.speed / 28) : 0,
+            loud: waiting ? 0.4 : truck ? 1 : drive.distance - drive.legStart < 45 ? 1.3 : 0.67,
+          },
         },
         seconds,
       );
@@ -350,8 +427,19 @@ export class Play {
     set(this.lives, [`Level ${level}`, hearts, settings.timer ? `⏱ ${Math.floor(drive.time)}` : ''].filter(Boolean).join('  '));
     const need = drive.level.tanks;
     const have = Math.min(need, drive.tanks);
+    const ahead = drive.traffic.tanks.find((t) => !t.got && t.at > drive.distance + 2 && t.at - drive.distance < 68);
+    const danger = drive.traffic.cars.some(
+      (car) =>
+        !car.hit &&
+        car.meet - drive.distance > 4 &&
+        car.meet - drive.distance < drive.speed * 1.5 &&
+        Math.abs(carX(car, car.meet) - drive.x) < 1.82,
+    );
+    const guide = danger ? '⚠' : ahead ? (ahead.x < drive.x - 1.4 ? '◀' : ahead.x > drive.x + 1.4 ? '▶' : '▲') : '';
+    if (this.goal.dataset.guide !== guide) this.goal.dataset.guide = guide;
     const stops = drive.level.stops > 1 ? `  Stop ${drive.leg} of ${drive.level.stops}` : '';
-    set(this.goal, `${SKINS[skin].tank} ${'●'.repeat(have)}${'○'.repeat(need - have)}${stops}`);
+    const target = this.challenge && this.firstThree >= 0 && drive.leg === 1 ? '  🎯' + this.firstThree + '/3' : '';
+    set(this.goal, `${SKINS[skin].tank} ${'●'.repeat(have)}${'○'.repeat(need - have)}${stops}${target}`);
     this.goal.style.setProperty('--fill', (have / need) * 100 + '%');
     if (this.goal.ariaLabel !== `${have} of ${need} tanks`) this.goal.ariaLabel = `${have} of ${need} tanks`;
   }
@@ -372,7 +460,7 @@ export class Play {
     const kind = callFor(skin, level, this.drive.leg, this.o.trip);
     this.controls.hidden = this.deck.hidden = true;
     if (skin === 'truck') sounds.brake();
-    else sounds.landing();
+    else radio('Welcome to ' + routes.plane[this.o.level - 1] + '. Ground crew ready.');
     void speak(STOPS[kind]);
     this.hud.hidden = true;
     const mine = this.run;
@@ -443,15 +531,15 @@ export class Play {
     const step = current(job);
     this.goal.removeAttribute('aria-label');
     set(this.lives, this.o.trip?.activity === 'practice' ? 'Practice' : `Level ${this.o.level}`);
-    if (!step) {
+    if (!step && !arrival.extra.waiting(job)) {
       arrival.active = false;
       void this.jobDone();
       return;
     }
     if (arrival.extra.waiting(job)) {
-      if (this.taskWord !== 'extra ' + job.index) {
+      if (this.taskWord !== 'extra ' + job.index + ' ' + arrival.extra.sequence) {
         this.soon = null;
-        this.taskWord = 'extra ' + job.index;
+        this.taskWord = 'extra ' + job.index + ' ' + arrival.extra.sequence;
         const bonus = arrival.extra.choices(job);
         set(this.goal, bonus.title);
         this.task.replaceChildren(bonus.group);
@@ -460,6 +548,7 @@ export class Play {
       }
       return;
     }
+    if (!step) return;
     const near = arrival.isNear();
     const key = `${job.index} ${job.mode} ${near} ${job.count}`;
     this.idle = job.moving || job.aim ? 0 : this.idle + elapsed;
@@ -476,6 +565,7 @@ export class Play {
         this.soon = null;
         if (answer) this.talk(answer);
       };
+      arrival.activate = near ? act : undefined;
       if (job.mode === 'watch' && step.after) this.talk(step.after);
       this.quick = false;
       const sort = job.hard && (step.id === 'bags' || step.id === 'load');
@@ -550,7 +640,11 @@ export class Play {
     }
     if (this.idle > REMIND_SECONDS && job.mode !== 'watch') {
       this.idle = 0;
-      if (job.mode !== 'act') this.talk(step.line);
+      if (job.mode === 'walk' && !near) {
+        radio('Tap Walk here. Follow the yellow arrow.');
+        if (!calm()) this.goal.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 620);
+      } else if (job.mode === 'spray') radio('Hold your finger on a flame until the check appears.');
+      else if (job.mode !== 'act') this.talk(step.line);
     }
   }
 
@@ -563,12 +657,18 @@ export class Play {
     this.soon = null;
     const { job } = this.arrival!;
     this.score.fires += job.fires.length;
-    this.score.people += rescueCount(job);
+    this.score.people += rescueCount(job) + (this.o.trip?.activity === 'family' ? 2 : 0);
     if (job.kind === 'airport') this.score.flights++;
-    this.talk(job.thanks);
+    if (job.kind === 'fire' && this.o.level === 1) {
+      const thanks = 'You saved my bakery! Thank you, Go Crew!';
+      this.say(thanks);
+      this.line = null;
+      radio(thanks);
+    } else this.talk(job.thanks);
     const mine = this.run;
     await new Promise((done) => setTimeout(done, THANKS_MS));
     if (mine !== this.run) return;
+    this.say('');
     leaveStop(this.drive);
     if (this.drive.phase === 'finished') {
       this.win();
@@ -610,14 +710,20 @@ export class Play {
 
   private win(): void {
     sounds.win();
-    this.o.won({ ...this.score, photo: this.memories.photo, clean: !this.drive.hits, night: this.drive.level.weather === 'night' });
+    this.o.won({
+      ...this.score,
+      bonus: this.firstThree === 3,
+      photo: this.memories.photo,
+      clean: !this.drive.hits,
+      night: this.drive.level.weather === 'night',
+    });
     const shown = this.o.settings.timer ? `You did it! ${Math.round(this.drive.time)} seconds` : 'You did it!';
     const next = !this.o.trip && this.o.level < LEVELS ? [button('Next', this.o.next, { class: 'red big' })] : [];
     const award =
       this.o.level === 10 && !this.o.trip ? '🎓 Go Crew graduate!' : this.drive.hits ? '🏅 Mission complete!' : '🏆 No hits!';
     this.ask([
       heading('You did it!', shown),
-      h('p', { class: 'medal' }, award),
+      h('p', { class: 'medal' }, award + (this.firstThree === 3 ? '  🎯 First three in a row!' : '')),
       ...next,
       ...(this.memories.photo ? [action('Replay', () => this.memories.show(this.o.ui), 'chip', '▶')] : []),
       this.homeButton(),
@@ -633,6 +739,7 @@ export class Play {
       () => {
         this.view.dispose();
         this.deck.hidden = true;
+        this.firstThree = 0;
         this.score = { people: 0, flights: 0, fires: 0 };
         this.memories = new Highlights();
         this.drive = this.fresh();

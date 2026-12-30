@@ -1,3 +1,6 @@
+import { SpotLight } from 'three';
+import { bends, goods, signals } from './avenue.ts';
+import { instruments, taxiPath } from './vehicles.ts';
 import { engineHouse, wetRoad } from './dispatch.ts';
 import { runningGear } from './motion.ts';
 import { bus, flurry, pickupRing } from './district.ts';
@@ -22,7 +25,8 @@ import {
 } from 'three';
 import type { Drive } from './drive.ts';
 import type { Weather } from './levels.ts';
-import { TANKS, TRAFFIC, VEHICLES } from './models.ts';
+import { distant, TANKS, TRAFFIC, VEHICLES } from './models.ts';
+import { star, festival } from './discovery.ts';
 import { balloon, Confetti, rainbow } from './party.ts';
 import { headlightBeam, HEIGHTS, type Place, PLACES, STOP_PLACES } from './places.ts';
 import { type SkinId } from './skins.ts';
@@ -42,17 +46,24 @@ export class DriveView {
   private move: ReturnType<typeof runningGear>;
   private snow?: ReturnType<typeof flurry>;
   private runway?: Group;
+  private groundTraffic?: (t: number) => void;
   private bay?: ReturnType<typeof engineHouse>;
+  private instruments: ReturnType<typeof instruments>;
   private rainTrail?: ReturnType<typeof wetRoad>;
   private scene = new Scene();
   private camera = new PerspectiveCamera(58, 1, 0.1, 300);
+  private bend?: ReturnType<typeof bends>;
+  private indicators = new WeakMap<Group, ReturnType<typeof signals>>();
+  private follow = 0;
   private vehicle: Group;
   private place: Place;
+  private models = new WeakMap<Group, { detail: Group; proxy: Group; blink: Object3D[] }>();
   private cars = new Map<Car, Group>();
   private pool = new Map<string, Group[]>();
   private typeOf(car: Car) {
     const look = car.look;
     if (this.skin === 'plane') return (car.kind === 'stuck' ? 'balloon' : 'plane') + (look % 4);
+    if (look % 11 === 0) return 'cargo' + (look % 3);
     if (look % 8 === 0) return look % 16 ? 'bus' : 'school';
     const body = look % 3 === 0 ? 'taxi' : look % 7 === 1 ? 'van' + (look % 2) : (look % 2 ? 'suv' : 'sedan') + (look % 7);
     return body + (car.kind === 'slow' ? 'steady' : 'blink');
@@ -70,6 +81,12 @@ export class DriveView {
   private weather: Weather;
 
   /** Balloons in place of tanks, and a party for each. */
+  private fair?: ReturnType<typeof festival>;
+  private beepAt = -1;
+  beep(t: number) {
+    this.beepAt = t;
+    this.fair?.horn(t);
+  }
   private confetti: Confetti | null = null;
   private rainbow: Group | null = null;
   private rainbowAt = -1;
@@ -77,8 +94,11 @@ export class DriveView {
 
   constructor(skin: SkinId, levelNumber: number, weather: Weather, little = false, trip?: Trip) {
     this.trip = trip;
+    this.instruments = instruments(this.camera, skin === 'truck');
+    this.scene.add(this.camera);
     if (little) {
       this.confetti = new Confetti();
+      this.fair = festival(this.scene);
       this.rainbow = rainbow();
       this.rainbow.visible = false;
       this.scene.add(this.confetti, this.rainbow);
@@ -95,13 +115,25 @@ export class DriveView {
     if (skin === 'truck' && !little && !trip) this.bay = engineHouse(this.scene);
     if (skin === 'truck' && weather === 'rain') this.rainTrail = wetRoad(this.scene);
     if (skin === 'plane' && !little) {
-      this.runway = STOP_PLACES.airport(weather).group;
+      const strip = STOP_PLACES.airport(weather);
+      this.runway = strip.group;
+      this.groundTraffic = strip.update;
       this.scene.add(this.runway);
     }
     this.far = skin === 'plane' ? SIGHT + 70 : SIGHT + 12;
     lightUp(this.scene, weather, { side: 20, ahead: 42, behind: 14 }, this.far);
     this.scene.add(this.vehicle, ...this.place.pieces);
-    if (weather === 'night' && LOOKS[skin].headlights) {
+    if (skin === 'truck' && levelNumber >= 3) {
+      const bend = (this.bend = bends());
+      this.place.pieces.forEach(bend.add);
+    }
+    if ((weather === 'night' || weather === 'dusk' || weather === 'rain') && LOOKS[skin].headlights) {
+      if (prefs.quality !== 'Speed') {
+        const beam = new SpotLight('#ffe9be', 104, 28, 0.6, 0.65, 1.5);
+        beam.position.set(0, 1.36, -3.91);
+        beam.target.position.set(0, 0.28, -15);
+        this.vehicle.add(beam, beam.target);
+      }
       this.vehicle.add(headlightBeam());
     }
     if (weather === 'rain') this.scene.add((this.rain = drops()));
@@ -111,6 +143,7 @@ export class DriveView {
     const look = LOOKS[this.skin];
     const x = d.x * look.spread;
     this.bay?.(d);
+    this.bend?.update(d.distance);
     this.rainTrail?.(d, seconds);
     this.vehicle.position.x = x;
     const dt = Math.min(0.15, Math.max(0, seconds - this.drawn));
@@ -125,17 +158,22 @@ export class DriveView {
     });
 
     this.place.animate?.(seconds);
+    if (!calm()) this.scene.backgroundRotation.y = 0.035 * Math.sin(seconds * 0.032);
     this.drawStop(d, seconds);
-    const height = HEIGHTS[this.skin](this.stop ? this.stopSpot - d.distance : this.runway ? 12 + d.distance * 2.1 : 1000);
+    const legDistance = d.distance - d.legStart;
+    const height = HEIGHTS[this.skin](
+      d.stopAt !== null ? d.stopAt - d.distance + 2 : this.runway ? Math.max(0, (legDistance - 14) * 1.73 + 12) : 1000,
+    );
     if (this.runway) {
       this.runway.position.set(0, -height, d.distance);
       this.runway.visible = d.distance < 72;
+      if (this.runway.visible) this.groundTraffic?.(seconds);
     }
     this.move(d, seconds, height, dt);
-    if (this.skin === 'plane' && d.stopAt !== null) {
-      const toRunway = Math.max(0, d.stopAt - d.distance);
-      if (toRunway < 34) this.vehicle.position.x *= toRunway / 34;
-    }
+    if (this.runway) taxiPath(this.vehicle, d);
+    else if (this.skin === 'truck' && d.stopAt !== null)
+      this.vehicle.position.x += (3.35 - x) * Math.max(0, 1 - (d.stopAt - d.distance) / 21) ** 2;
+    this.instruments(d, seconds, this.cockpit, height);
     if (this.snow) this.snow.position.set(Math.sin(seconds) * 2, (-seconds * 2.2) % 11, 0);
     for (const piece of pieces) {
       const land = piece.getObjectByName('land');
@@ -157,6 +195,11 @@ export class DriveView {
     this.drawCars(d, seconds, look.spread, look.others);
     d.traffic.tanks.forEach((tank, i) => {
       const model = (this.tanks[i] ??= this.addTank());
+      if (this.confetti) {
+        model.children[0]!.visible = tank.id % 4 !== 2;
+        model.children[1]!.visible = !model.children[0]!.visible;
+        model.scale.setScalar(tank.id % 5 === 0 ? 1.65 : 1.2);
+      }
       model.position.set(tank.x * look.spread, 0.1 + Math.sin(seconds * 3 + tank.id) * 0.12, d.distance - tank.at);
       model.rotation.y = Math.sin(seconds * 1.6 + tank.id) * 0.6;
     });
@@ -170,11 +213,12 @@ export class DriveView {
     const shake = !calm() && d.time < d.safeUntil - 0.9 ? Math.sin(seconds * 70) * 0.15 : 0;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    this.camera.position.set(this.vehicle.position.x * 0.6 + shake, 5.7, 11.2);
+    this.follow += (this.vehicle.position.x - this.follow) * (1 - Math.exp(-dt * 6));
+    this.camera.position.set((calm() ? this.vehicle.position.x : this.follow) * 0.6 + shake, 5.7, 11.2);
     this.camera.lookAt(this.vehicle.position.x * 0.72, 1.6, -9);
     if (this.cockpit) {
-      this.camera.position.set(x, this.skin === 'truck' ? 2.24 : 1.2, -1.8);
-      this.camera.lookAt(x, 1, -27);
+      this.camera.position.set(this.vehicle.position.x, this.skin === 'truck' ? 2.24 : 1.2, -1.8);
+      this.camera.lookAt(this.vehicle.position.x, 1, -27);
     }
     useSky(renderer, this.scene, this.weather);
     renderer.render(this.scene, this.camera);
@@ -216,6 +260,7 @@ export class DriveView {
     const dt = Math.min(0.05, Math.max(0, seconds - this.drawn));
     this.drawn = seconds;
     this.confetti?.update(dt);
+    this.fair?.tick(d.distance, seconds);
     if (!this.rainbow) return;
     if (this.rainbowAt === -2) this.rainbowAt = d.distance + 75;
     this.rainbow.visible = this.rainbowAt > d.distance - 12;
@@ -230,9 +275,9 @@ export class DriveView {
   }
 
   private drawCars(d: Drive, seconds: number, spread: number, size: number): void {
-    const now = new Set(d.traffic.cars);
+    const now = d.traffic.cars;
     for (const [car, model] of this.cars)
-      if (!now.has(car)) {
+      if (!now.includes(car)) {
         const type = this.typeOf(car);
         const spare = this.pool.get(type) ?? [];
         this.pool.set(type, spare);
@@ -247,19 +292,41 @@ export class DriveView {
         if (ahead > SIGHT + 10) continue;
         model =
           this.pool.get(this.typeOf(car))?.pop() ??
-          (this.skin === 'truck' && car.look % 8 === 0 ? bus(car.look % 16 === 0) : TRAFFIC[this.skin](car.kind, car.look));
+          (this.skin === 'truck' && car.look % 11 === 0
+            ? goods(car.look % 3)
+            : this.skin === 'truck' && car.look % 8 === 0
+              ? bus(car.look % 16 === 0)
+              : TRAFFIC[this.skin](car.kind, car.look));
+        if (!this.models.has(model)) {
+          const detail = model,
+            proxy = distant(this.skin, car.kind, car.look),
+            blink: Object3D[] = [];
+          detail.traverse((o) => {
+            if (o.name === 'blink') blink.push(o);
+          });
+          model = new Group().add(detail, proxy);
+          this.models.set(model, { proxy, detail, blink });
+        }
         model.visible = true;
         model.scale.setScalar(size);
+        if (this.skin === 'truck' && !this.indicators.has(model)) {
+          this.indicators.set(model, signals(model));
+          this.bend?.add(model);
+        }
         this.cars.set(car, model);
         this.scene.add(model);
       }
+      this.indicators.get(model)?.(car, d.distance, seconds);
       const x = carX(car, d.distance);
       const turning = carX(car, d.distance + 1) - x;
       model.position.set(x * spread, 0, -ahead);
+      if (this.fair && !calm())
+        model.rotation.z = 0.13 * Math.sin((seconds - this.beepAt) * 10) * Math.max(0, 1 - (seconds - this.beepAt));
       model.rotation.y = car.hit ? 0.5 : -turning * 1.2;
-      model.traverse((o) => {
-        if (o.name === 'blink') o.visible = prefs.steady || Math.floor(seconds * 3) % 2 === 0;
-      });
+      const rig = this.models.get(model)!;
+      rig.proxy.visible = ahead > (prefs.quality === 'Speed' ? 53 : 76);
+      rig.detail.visible = !rig.proxy.visible;
+      if (rig.detail.visible) for (const l of rig.blink) l.visible = prefs.steady || Math.floor(seconds * 3) % 2 === 0;
     }
   }
 
@@ -283,10 +350,11 @@ export class DriveView {
   }
 
   private addTank(): Group {
-    const model = this.confetti ? balloon(this.tanks.length) : TANKS[this.skin]();
+    const model = this.confetti ? new Group().add(balloon(this.tanks.length), star()) : TANKS[this.skin]();
     if (!this.confetti) model.add(pickupRing(this.skin === 'plane'));
-    else model.scale.setScalar(this.tanks.length % 5 === 0 ? 1.65 : 1.2);
+
     this.scene.add(model);
+    this.bend?.add(model);
     return model;
   }
 }

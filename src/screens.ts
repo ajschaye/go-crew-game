@@ -1,11 +1,22 @@
 import type { Steering } from './input/steering.ts';
 import { action, advanced } from './controls.ts';
-import { routes, stamps } from './crew.ts';
+import { routes, stamps, profile, calm } from './crew.ts';
 import { button, h, heading } from './dom.ts';
 import type { Feel } from './input/tilt.ts';
 import type { Phrase } from './phrases.ts';
 import type { Mode } from './levels.ts';
-import { storageStatus, doneBy, type Hits, isOpen, newPlayer, type Picture, PICTURES, type Player, type Save, type Walk } from './save.ts';
+import {
+  storageStatus,
+  doneBy,
+  type Hits,
+  isOpen,
+  newPlayer,
+  type Picture,
+  PICTURES,
+  type Player,
+  type Save,
+  type Walk,
+} from './save.ts';
 import { LEVELS, SKIN_IDS, SKINS, type SkinId } from './skins.ts';
 
 const HOLD_MS = 1200;
@@ -76,7 +87,7 @@ export function whoScreen(
       ),
     ),
     holdButton('Grown-ups: hold', go.grownUps),
-    ...(storageStatus.message?[h('p',{class:'storage-warning'},storageStatus.message)]:[]),
+    ...(storageStatus.message ? [h('p', { class: 'storage-warning' }, storageStatus.message)] : []),
   );
 }
 
@@ -115,6 +126,12 @@ export function pickScreen(player: Player | null, go: { pick: (skin: SkinId) => 
 }
 
 export function levelScreen(player: Player, skin: SkinId, go: { play: (level: number) => void; back: () => void }) {
+  const stats = profile(player);
+  const awards =
+    (skin === 'truck' ? (stats.fires || doneBy(player).truck ? '🚒' : '') : stats.flights || doneBy(player).plane ? '🪽' : '') +
+    (stats.clean ? ' 🛡️' : '') +
+    (stats.night ? ' 🌙' : '') +
+    (stats.bonus ? ' 🎯' : '');
   const tiles = Array.from({ length: LEVELS }, (_, n) => {
     const level = n + 1;
     const open = isOpen(player, skin, level);
@@ -141,9 +158,10 @@ export function levelScreen(player: Player, skin: SkinId, go: { play: (level: nu
     ),
     h(
       'div',
-      { class: 'chart' },
+      { class: 'chart ' + skin + (calm() ? ' calm' : '') },
+      ...(awards ? [h('div', { class: 'pins', label: 'Badges' }, awards)] : []),
       action('Continue', () => go.play(Math.min(LEVELS, doneBy(player)[skin] + 1)), 'red resume', '▶'),
-      h('div', { class: 'tiles' }, ...tiles),
+      h('div', { class: 'atlas' }, routeMap(skin), h('div', { class: 'tiles' }, ...tiles)),
     ),
   );
 }
@@ -195,7 +213,7 @@ function choice<T>(name: string, options: [string, T][], now: T, set: (value: T)
   return row;
 }
 
-export function grownUpScreen(save: Save, go: { steering:Steering; changed: () => void; setup: () => void; back: () => void }) {
+export function grownUpScreen(save: Save, go: { steering: Steering; changed: () => void; setup: () => void; back: () => void }) {
   const s = save.settings;
   const set =
     <K extends keyof typeof s>(key: K) =>
@@ -250,7 +268,7 @@ export function grownUpScreen(save: Save, go: { steering:Steering; changed: () =
     parent.replaceChildren(
       back(() => parent.replaceChildren(...original)),
       h('h1', {}, 'Options'),
-      advanced(save, go.changed,go.steering),
+      advanced(save, go.changed, go.steering),
     );
   });
   return h(
@@ -320,4 +338,18 @@ export function grownUpScreen(save: Save, go: { steering:Steering; changed: () =
   );
 }
 
-export const loadingScreen = (): HTMLElement => h('div', { class: 'panel small low' }, heading('Get ready!'));
+function routeMap(skin: SkinId) {
+  const art = h('div', { class: 'cartography' });
+  art.setAttribute('aria-hidden', 'true');
+  const city = skin === 'truck';
+  // Fixed local art only. Mission pins follow the two rows of controls.
+  art.innerHTML = `<svg viewBox="0 0 1000 240" preserveAspectRatio="none" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+ <defs><pattern id="town" width="86" height="52" patternUnits="userSpaceOnUse" patternTransform="rotate(-16)"><rect width="86" height="52" fill="#f3e3b8"/><rect x="4" y="4" width="78" height="44" rx="6" fill="#d4b887"/><path d="M25 0V52M0 28H86" stroke="#e8cf9f" stroke-width="3"/></pattern></defs>
+ <rect width="1000" height="240" fill="${city ? 'url(#town)' : '#309ac3'}"/>
+ ${city ? '<path d="M630 -15 Q700 60 612 112 T520 260" stroke="#5dc4e3" stroke-width="72" fill="none"/><path fill="#83bb70" d="M86 0H316L275 83 92 66ZM736 176L955 144V240H736Z"/>' : '<path d="M0 -5H300Q164 95 30 146L0 239ZM390 249Q468 116 590 135T820 241ZM630 0Q665 87 767 77T1000 154V0Z" fill="#91c46c" stroke="#f3d597" stroke-width="12"/>'}
+ <path d="M96 59 H890 Q981 115 890 119 L103 121 Q18 128 103 181 H911" fill="none" stroke="#254868" stroke-linecap="round" stroke-width="14"/>
+ <path d="M96 59 H890 Q981 115 890 119 L103 121 Q18 128 103 181 H911" fill="none" stroke="white" stroke-width="4" stroke-dasharray="12 8"/>
+ </svg>`;
+  return art;
+}
+export const loadingScreen = (): HTMLElement => h('div', { class: 'panel small low loading' }, heading('Get ready!'));

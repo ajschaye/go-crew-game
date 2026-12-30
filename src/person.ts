@@ -1,4 +1,5 @@
-import { Color } from 'three';
+import { direct, expression, type Gesture } from './expression.ts';
+import { Color, Vector3 } from 'three';
 import { kit, uniforms } from './crew.ts';
 import { AnimationMixer, type AnimationAction, Group, type Object3D, Mesh } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -19,6 +20,10 @@ export class Person extends Group {
   rest: { move: string; face?: number } = { move: 'idle' };
   /** Moves the hands for this many seconds more. */
   talking = 0;
+  gesture: Gesture = 'idle';
+  attention?: Object3D;
+  private poses: Vector3[] = [];
+  private target = new Vector3();
   private mixer: AnimationMixer;
   private actions = new Map<string, AnimationAction>();
   private now = '';
@@ -31,6 +36,8 @@ export class Person extends Group {
     this.body.scale.setScalar(PERSON_SIZE);
     this.body.traverse((o) => {
       if (!(o instanceof Mesh)) return;
+      const pose = expression(o, name);
+      if (pose) this.poses.push(pose);
       o.castShadow = o.receiveShadow = true;
       if ((name === 'firefighter' || name === 'crew') && o.geometry.attributes.color) {
         o.geometry = o.geometry.clone();
@@ -122,5 +129,39 @@ export class Person extends Group {
     if (turn < -Math.PI) turn += Math.PI * 2;
     this.rotation.y += turn * Math.min(1, dt * TURN);
     this.mixer.update(dt);
+    const t = this.mixer.time;
+    this.body.scale.y = PERSON_SIZE * (1 + 0.0035 * Math.sin(t * 2.7));
+    const blink = Math.max(0, 1 - Math.abs((t % 3.87) - 2.1) / 0.089);
+    for (const pose of this.poses)
+      pose.set(
+        blink,
+        this.gesture === 'wave' ? 1 : this.gesture === 'hold' ? -0.6 : 0.17,
+        this.talking > 0 ? 0.55 + 0.45 * Math.sin(t * 22) : 0,
+      );
+    if (this.attention) {
+      const p = this.attention.position;
+      const angle = Math.atan2(p.x - this.position.x, p.z - this.position.z) - this.rotation.y;
+      this.bone('DEF-head').rotateY(0.39 * Math.sin(angle));
+    }
+    if (this.gesture !== 'idle' && !goal) {
+      const wave = this.gesture === 'wave';
+      const point = this.gesture === 'point';
+      const up = this.bone('DEF-upper_armR'),
+        fore = this.bone('DEF-forearmR');
+      direct(
+        up,
+        fore,
+        this.target.set(wave ? -0.7 : Math.sin(this.face), wave ? 0.32 : point ? -0.2 : -0.89, wave ? 0.3 : Math.cos(this.face)),
+      );
+      direct(
+        fore,
+        this.hand('R'),
+        this.target.set(
+          wave ? 0.47 * Math.sin(t * 6) : Math.sin(this.face),
+          wave ? 1 : point ? 0.24 : 0.15,
+          wave ? 0.1 : Math.cos(this.face),
+        ),
+      );
+    }
   }
 }

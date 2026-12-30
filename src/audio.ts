@@ -207,7 +207,12 @@ const MAKERS: Record<Engine | 'siren', (ctx: AudioContext, out: GainNode) => Mot
     one.connect(horn);
     two.connect(new GainNode(ctx, { gain: 0.35 })).connect(horn);
     horn.connect(out);
-    return (_, seconds) => {
+    const echo = new DelayNode(ctx, { delayTime: 0.148 }),
+      bounce = new GainNode(ctx, { gain: 0.13 });
+    horn.connect(echo).connect(bounce).connect(out);
+    bounce.connect(echo);
+    return (enclosed, seconds) => {
+      bounce.gain.setTargetAtTime(enclosed ? 0.29 : 0.115, ctx.currentTime, 0.18);
       const yelp = seconds % 19 > 15.5;
       const t = yelp ? (seconds * 2.6) % 1 : (seconds % 4.4) / 4.4;
       const rise = yelp ? 1 - t : t < 0.4 ? 1 - (1 - t / 0.4) ** 2 : 1 - ((t - 0.4) / 0.6) ** 1.4;
@@ -233,13 +238,18 @@ function motor(name: keyof typeof MAKERS, loud: number, level: number, seconds: 
 }
 
 /** What is going on, so that it can be heard. Loudness and speed go from 0 to 1. */
-export type Ambience = { tune: Tune | null; siren?: number; engine?: { kind: Engine; speed: number; loud?: number } | null };
+export type Ambience = {
+  tune: Tune | null;
+  enclosed?: boolean;
+  siren?: number;
+  engine?: { kind: Engine; speed: number; loud?: number } | null;
+};
 
 /** Call on every frame while a game is on the screen. */
 export function ambience(now: Ambience, seconds: number): void {
   if (!on) return;
   music(now.tune);
-  motor('siren', (now.siren ?? 0) * 0.07 * prefs.siren, 0, seconds);
+  motor('siren', (now.siren ?? 0) * 0.07 * prefs.siren, Number(!!now.enclosed), seconds);
   for (const kind of ['truck', 'plane', 'boat', 'helicopter'] as const) {
     const engine = now.engine?.kind === kind ? now.engine : null;
     motor(kind, engine ? (engine.loud ?? 1) * (0.1 + 0.1 * engine.speed) : 0, engine?.speed ?? 0, seconds);
@@ -253,7 +263,7 @@ export function quiet(): void {
 }
 
 function note(pitch: number, start: number, length: number, shape: OscillatorType, loud = 0.14, bendTo = pitch): void {
-  if (!on) return;
+  if (!on || !prefs.effects) return;
   const ctx = ready();
   const from = ctx.currentTime + start;
   const tone = new OscillatorNode(ctx, { type: shape, frequency: pitch });
@@ -262,7 +272,7 @@ function note(pitch: number, start: number, length: number, shape: OscillatorTyp
   const volume = new GainNode(ctx, { gain: 0 });
   volume.gain.setValueAtTime(Math.max(0.001, loud * prefs.effects), from);
   volume.gain.exponentialRampToValueAtTime(0.001, from + length);
-  tone.connect(volume).connect(ctx.destination);
+  tone.connect(volume).connect(bed(ctx));
   tone.start(from);
   tone.stop(from + length);
 }
@@ -278,7 +288,7 @@ function noiseBuffer(ctx: AudioContext): AudioBuffer {
 }
 
 /** Rushing water. */
-function hiss(length: number, pitch: number, loud: number): void {
+function hiss(length: number, pitch: number, loud: number, pan = 0): void {
   if (!on) return;
   const ctx = ready();
   const from = ctx.currentTime;
@@ -287,11 +297,50 @@ function hiss(length: number, pitch: number, loud: number): void {
   const volume = new GainNode(ctx, { gain: 0 });
   volume.gain.linearRampToValueAtTime(loud * prefs.effects, from + length * 0.3);
   volume.gain.linearRampToValueAtTime(0, from + length);
-  source.connect(tone).connect(volume).connect(ctx.destination);
+  source.connect(tone).connect(volume);
+  if (pan && typeof StereoPannerNode !== 'undefined')
+    volume.connect(new StereoPannerNode(ctx, { pan: Math.min(1, Math.max(-1, pan)) })).connect(bed(ctx));
+  else volume.connect(bed(ctx));
   source.start(from, Math.random() * 0.6, length);
 }
 
 export const sounds = {
+  sizzle: (side: number) => hiss(0.48, 4100, 0.088, side),
+  crackle: (heat: number) => {
+    hiss(0.78, 310, 0.14 * heat, 0.27);
+    hiss(0.046, 1800 + Math.random() * 1600, 0.051 * heat, Math.random() - 0.5);
+  },
+  roll: (road: number) => {
+    hiss(0.66, road === 0 ? 200 : 480, 0.051, -0.2);
+    if (road === 2) note(83, 0, 0.16, 'triangle', 0.062, 40);
+  },
+  rush: (loud: number) => hiss(1.25, 490, loud, 0.22),
+  city: () => {
+    hiss(1.64, 185, 0.067, -0.62);
+    hiss(0.82, 370, 0.055, 0.53);
+    note(391, 0.4, 0.23, 'triangle', 0.012);
+  },
+  birds: () => {
+    note(2340, 0, 0.14, 'sine', 0.019, 3110);
+    note(3120, 0.19, 0.08, 'sine', 0.014, 2450);
+  },
+  dispatch: () => {
+    hiss(0.14, 1600, 0.048);
+    note(860, 0, 0.32, 'sine', 0.062);
+    note(680, 0.26, 0.31, 'sine', 0.068);
+  },
+  pump: () => {
+    note(60, 0, 1.1, 'sawtooth', 0.042, 185);
+    hiss(0.82, 485, 0.089);
+  },
+  conveyor: () => {
+    hiss(0.72, 290, 0.072, -0.45);
+    note(165, 0, 0.55, 'triangle', 0.05, 123);
+  },
+  start: () => {
+    note(55, 0, 1.5, 'triangle', 0.15, 295);
+    hiss(1.3, 440, 0.12);
+  },
   brake: () => {
     hiss(0.68, 1700, 0.15);
     note(92, 0, 0.45, 'triangle', 0.11, 36);
@@ -331,5 +380,17 @@ export function radio(words: string) {
   line.voice = voice;
   line.rate = 0.92;
   line.volume = prefs.voice;
+  const ctx = ready(),
+    gain = bed(ctx).gain;
+  const release = () => {
+    if (!speaking && !speechSynthesis.speaking) gain.setTargetAtTime(1, ctx.currentTime, 0.25);
+  };
+  line.onstart = () => {
+    speaking = undefined;
+    gain.cancelScheduledValues(ctx.currentTime);
+    gain.setTargetAtTime(DUCKED, ctx.currentTime, 0.05);
+    gain.setTargetAtTime(1, ctx.currentTime + Math.min(9, words.length * 0.105 + 0.85), 0.28);
+  };
+  line.onend = line.onerror = release;
   speechSynthesis.speak(line);
 }

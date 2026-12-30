@@ -25,7 +25,8 @@ type Options = { skin: SkinId; steering: Steering; ui: HTMLElement; canvas: HTML
 export class Little {
   drive;
   readonly arrival = null;
-  private o: Options;
+  get phaseName(){return 'Little '+this.o.skin}
+ private o: Options;
   private view: DriveView;
   private row = h('div', { class: 'balloons', label: 'Balloons' });
   private got = 0;
@@ -46,7 +47,7 @@ export class Little {
     o.canvas.addEventListener('pointerdown', (event) => {
       if(this.view.tapBalloon(this.drive,event.clientX,event.clientY))this.pop();
       if (this.now < this.hornAt) return;
-      this.hornAt = this.now + HORN_EVERY;
+      this.hornAt = this.now + HORN_EVERY;this.view.beep(this.now);
       if (o.skin === 'truck') sounds.horn();
       else sounds.chime();
     }, { signal: this.stops.signal });

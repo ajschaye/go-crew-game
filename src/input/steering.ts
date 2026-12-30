@@ -129,7 +129,10 @@ export class Steering {
     if (this.touchOnly || e.beta === null || e.gamma === null) return;
     this.beta = e.beta;
     this.gamma = e.gamma;
-    this.down = downFrom(e.beta, e.gamma);
+    const raw = downFrom(e.beta, e.gamma);
+    // Smooth hand tremor without delaying deliberate turns or calibration.
+    const smooth = this.mode === 'tilt' && !this.samples && Math.hypot(raw.x - this.down.x, raw.y - this.down.y) < 0.036;
+    this.down = smooth ? { x: this.down.x * 0.58 + raw.x * 0.42, y: this.down.y * 0.58 + raw.y * 0.42 } : raw;
     this.samples?.push(this.down);
     if (this.mode === 'tilt') return;
     this.mode = 'tilt';

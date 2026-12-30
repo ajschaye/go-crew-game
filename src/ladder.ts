@@ -1,3 +1,4 @@
+import { cylinder, red, silver } from './depot.ts';
 import { Group, Mesh, type Object3D, Vector3 } from 'three';
 
 /** In the truck's own measures: where the ladder turns, and where the bucket stands when it is folded away. */
@@ -20,6 +21,12 @@ export class Ladder {
   private turntable = new Group();
   private arm = new Group();
   private slide = new Group();
+  private jacks = [-1, 1].map((s) => {
+    const jack = new Group();
+    jack.add(cylinder(red, 0.095, 0.89, 0, 0.44, 0), cylinder(silver, 0.069, 1, 0, 0.5, 0));
+    jack.position.set(0.46 * s, -0.54, 0.07);
+    return jack;
+  });
   private pose: Pose = { turn: 0, lift: 0, reach: FOLDED_LENGTH };
   private goal: Pose = { ...this.pose };
   private truck: Object3D;
@@ -38,6 +45,7 @@ export class Ladder {
     take('ladder2', this.slide, PIVOT);
     take('bucket', this.bucket, FOLDED);
     this.turntable.position.copy(PIVOT);
+    this.turntable.add(...this.jacks);
     truck.add(this.turntable.add(this.arm.add(this.slide)), this.bucket);
     this.place();
   }
@@ -77,6 +85,14 @@ export class Ladder {
     const { turn, lift, reach } = this.pose;
     this.turntable.rotation.y = turn;
     this.arm.rotation.x = lift;
+    for (const jack of this.jacks) {
+      const dy = 0.54 + Math.sin(lift) * 1.23,
+        dz = 0.07 + Math.cos(lift) * 1.23;
+      jack.rotation.x = -Math.atan2(dz, dy);
+      const piston = jack.children[1]!;
+      piston.scale.y = Math.hypot(dy, dz);
+      piston.position.y = piston.scale.y * 0.5;
+    }
     this.slide.position.z = FOLDED_LENGTH - reach;
     // The bucket stays level however the ladder leans.
     const flat = Math.cos(lift) * reach + ARM;

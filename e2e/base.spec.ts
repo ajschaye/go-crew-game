@@ -128,7 +128,7 @@ test('hard holiday flight checks the gate, cargo tags, fuel and replay', async (
   await expect(p.locator('.album img')).toHaveCount(1);
 });
 
-for (const name of ['Cat on the balcony', 'Storm rescue']) {
+for (const name of ['Cat on the balcony', 'Storm rescue', 'Stranded family']) {
   test(name + ' plays through to the album', async ({ page: p }) => {
     await club(p);
     await tap(p, 'Special calls');
@@ -199,4 +199,27 @@ test('a later flight returns a lost item before unloading bags', async ({ page: 
   await expect(p.locator('.goal')).toContainText('Return 🧸');
   await tap(p, '🧸');
   await expect(p.locator('.goal')).toHaveText('Start the ramp');
+});
+
+test('ground crew guides a flight, moves stairs, seals cargo and clears departure', async ({ page: p }) => {
+  await club(p, 'hard');
+  await tap(p, 'Make a mission');
+  await tap(p, 'Plane');
+  for (let i = 1; i < 4; i++) await p.locator('button[aria-label^="📍"]').tap();
+  await tap(p, 'Go!');
+  await skipToStop(p);
+  await tap(p, 'Control Crew');
+  await tap(p, '4');
+  await tap(p, 'Move the stairs');
+  await expect(p.locator('.goal')).toHaveText('Open the door');
+  await p.evaluate(() => {
+    const job = (window as unknown as { job: () => { index: number; steps: unknown[] } }).job();
+    job.index = job.steps.length - 1;
+  });
+  await tap(p, 'Fill the tank');
+  await tap(p, 'Close the cargo door');
+  await tap(p, '✋');
+  await expect(p.locator('.goal')).toContainText('All clear');
+  await tap(p, '✓');
+  await expect(p.locator('.goal')).toHaveText('Close the door');
 });

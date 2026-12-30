@@ -41,7 +41,7 @@ export type Trip = {
   season: Season;
   kind: StopKind;
   stops?: StopKind[];
-  activity: 'tour' | 'practice' | 'custom' | 'team' | 'pet' | 'storm';
+  activity: 'tour' | 'practice' | 'custom' | 'team' | 'pet' | 'storm' | 'family';
 };
 export type Stats = {
   teamwork: number;
@@ -50,6 +50,7 @@ export type Stats = {
   fires: number;
   flights: number;
   clean: number;
+  bonus: number;
   night: number;
   boatDone: number;
   boatHard: number;
@@ -74,6 +75,7 @@ export const blank = (): Stats => ({
   fires: 0,
   flights: 0,
   clean: 0,
+  bonus: 0,
   night: 0,
   boatDone: 0,
   boatHard: 0,
@@ -130,7 +132,7 @@ function isTrip(value: unknown): value is Trip {
     level >= 1 &&
     level <= 10 &&
     ((skin === 'plane' && kind === 'airport') || (skin === 'truck' && ['crash', 'rescue', 'fire'].includes(kind))) &&
-    ['day', 'night', 'sunset', 'dawn', 'rain'].includes(weather) &&
+    ['day', 'night', 'sunset', 'dawn', 'dusk', 'rain'].includes(weather) &&
     ['Winter', 'Summer', 'Fall', 'Holiday'].includes(season) &&
     ['team', 'tour', 'custom'].includes(activity)
   );

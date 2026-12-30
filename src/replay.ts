@@ -1,3 +1,4 @@
+import { calm, prefs } from './crew.ts';
 import { h } from './dom.ts';
 import { action } from './controls.ts';
 
@@ -12,7 +13,7 @@ export class Highlights {
   capture(surface: HTMLCanvasElement, t: number, frame: number) {
     if (this.seen === frame) return;
     this.seen = frame;
-    if (t - this.last < 0.42) return;
+    if (t - this.last < (prefs.quality === 'Speed' || calm() ? 0.42 : 0.17)) return;
     this.last = t;
     const board = this.board;
     board.width = 352;
@@ -26,7 +27,7 @@ export class Highlights {
     const photo = board.toDataURL('image/jpeg', 0.78);
     if (photo.length > 69000) return;
     this.frames.push(photo);
-    if (this.frames.length > 36) this.frames.splice(5, 1);
+    if (this.frames.length > 68) this.frames.splice(5, 1);
   }
   get photo() {
     return this.frames.at(-1);
@@ -42,11 +43,23 @@ export class Highlights {
       action('Done', () => this.close(), 'red big'),
     );
     ui.append(this.screen);
+    const timeline = h('progress', { label: 'Replay progress' });
+    timeline.max = this.frames.length;
+    const toggle = action('Pause replay', () => {
+      paused = !paused;
+      toggle.textContent = paused ? '▶ Play' : 'Ⅱ Pause';
+      toggle.ariaLabel = paused ? 'Play replay' : 'Pause replay';
+    });
+    let paused = false;
+    const row = h('div', { class: 'playback' }, toggle, timeline, this.screen.lastElementChild!);
+    this.screen.append(row);
     const tick = () => {
+      if (paused) return;
+      timeline.value = (i % this.frames.length) + 1;
       img.src = this.frames[i++ % this.frames.length]!;
     };
     tick();
-    this.timer = window.setInterval(tick, 360);
+    this.timer = window.setInterval(tick, prefs.quality === 'Speed' || calm() ? 360 : 180);
   }
   close() {
     clearInterval(this.timer);

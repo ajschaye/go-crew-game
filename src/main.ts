@@ -1,12 +1,12 @@
 import './style.css';
 import { clearSkies } from './sky.ts';
-import { diagnostics, FrameReport } from './diagnostics.ts';
+import { measure, diagnostics, FrameReport } from './diagnostics.ts';
 import { base, type Expedition } from './base.ts';
 import { progressKey } from './patrol.ts';
 import { Outing } from './expedition.ts';
 import { profile, kit, blank, prefs, calm, type Trip } from './crew.ts';
 import { NeutralToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
-import { loadDrive, loadHeroes, loadPeople } from './assets.ts';
+import { selected, loadStaff, loadDrive, loadHeroes, loadPeople } from './assets.ts';
 import { loadVoice, setMusic, setSound } from './audio.ts';
 import { screenAngle, Steering } from './input/steering.ts';
 import { FEEL } from './input/tilt.ts';
@@ -198,7 +198,10 @@ async function fetched(skin: SkinId): Promise<boolean> {
   if (!ready) {
     show(loadingScreen(), skin);
     asked = mine;
-    await keepTrying(loadDrive, mine);
+    await keepTrying(async () => {
+      await selected(skin);
+      await loadDrive();
+    }, mine);
     if (mine !== asked) return false;
     ready = true;
   }
@@ -246,6 +249,7 @@ async function start(player: Player, skin: SkinId, level: number, trip?: Trip): 
         log.people += result.people;
         log.fires += result.fires;
         if (result.clean) log.clean++;
+        if (result.bonus) log.bonus++;
         if (result.night) log.night++;
         if (result.photo) log.photos = [result.photo, ...log.photos].slice(0, 6);
       }
@@ -274,7 +278,12 @@ resize();
 void keepTrying(loadHeroes).then(() => {
   showroom.fill();
   // The rest comes while the child picks a game.
-  void loadDrive().catch(() => {});
+  void loadDrive()
+    .then(loadPeople)
+    .catch(() => {});
+  void loadStaff()
+    .then(() => showroom.staff())
+    .catch(() => {});
 });
 addEventListener('click', loadVoice, { once: true, capture: true });
 if (save.settings.seenSetup) who();
@@ -305,7 +314,12 @@ let sinceReadout = 1;
 let slow = 0;
 readout.hidden = !debug;
 // Lets the browser tests, and anyone testing by hand, look at the drive.
-if (debug) Object.assign(window, { drive: () => play?.drive, job: () => play?.arrival?.job });
+if (debug)
+  Object.assign(window, {
+    report: () => Object.fromEntries(diagnostics.phases),
+    drive: () => play?.drive,
+    job: () => play?.arrival?.job,
+  });
 /** Shadows go once the picture is down to one dot per point, and after that it gets coarser still. */
 function lower(): void {
   if (sharpness <= 1 && renderer.shadowMap.enabled) {
@@ -366,7 +380,10 @@ requestAnimationFrame(function frame(now) {
     if (!ui.querySelector('.launch,.setup,.base,.pictures,.grown-ups')) showroom.draw(renderer, calm() ? 0 : now / 1000, aspect);
   }
   if (play !== lastGame) {
-    if (play) diagnostics.frames = new FrameReport();
+    if (play) {
+      diagnostics.frames = new FrameReport();
+      diagnostics.phases.clear();
+    }
     lastGame = play;
     skipSample = true;
     frameDuration = 1 / 60;
@@ -375,6 +392,7 @@ requestAnimationFrame(function frame(now) {
   if (play && !document.hidden && !skipSample) {
     frameDuration += (elapsed - frameDuration) * 0.05;
     diagnostics.frames.add(elapsed * 1000, renderer.info.render.calls, renderer.info.render.triangles);
+    measure(play.arrival?.job.kind ?? play.phaseName, elapsed, renderer.info.memory);
   }
   const fps = 1 / frameDuration;
   skipSample = false;

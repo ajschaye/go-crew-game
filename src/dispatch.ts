@@ -84,6 +84,15 @@ export function wetRoad(scene: Scene) {
     pool.rotation.x = -Math.PI / 2;
     group.add(pool);
   }
+  const rings = Array.from({ length: 18 }, (_, i) => {
+    const ring = new Mesh(
+      new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+      new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, color: '#c6dff9' }),
+    );
+    ring.position.set(7 * Math.sin(i * 2.37), 0.041, 4 - i * 1.08);
+    scene.add(ring);
+    return ring;
+  });
   const spray = new Smoke(12, 0.48, '#e0f3ff');
   spray.position.set(-0.9, 0.12, 2.6);
   const second = new Smoke(12, 0.48, '#e0f3ff');
@@ -92,6 +101,12 @@ export function wetRoad(scene: Scene) {
   scene.add(group);
   return (d: Drive, t: number) => {
     group.position.x = d.x;
+    for (const [i, r] of rings.entries()) {
+      const age = (t * 3 + i * 0.618) % 1;
+      r.scale.setScalar(0.04 + 0.38 * age);
+      r.material.opacity = 0.54 * (1 - age);
+      r.position.z = ((d.distance + i * 3.6) % 25) - 21;
+    }
     group.children.slice(0, 2).forEach((o, i) => {
       (o as Mesh<PlaneGeometry, MeshBasicMaterial>).material.opacity = prefs.steady
         ? 0.38

@@ -75,15 +75,15 @@ export function advanced(save: Save, changed: () => void, steering: Steering) {
       quiet();
     }
   };
-  const demo = (mix: boolean) => {
+  const demo = (mix: boolean, plane = false) => {
     stop();
     if (!save.settings.sound) {
       output.textContent = 'Turn sound on in Grown-ups first.';
       return;
     }
-    output.textContent = mix ? 'Engine, siren and voice' : 'Voice check';
+    output.textContent = mix ? (plane ? 'Airplane and voice' : 'Engine, siren and voice') : 'Voice check';
     if (!mix) {
-      void speak('Get the water!');
+      void speak(plane ? 'Get the fuel!' : 'Get the water!');
       return;
     }
     const start = performance.now();
@@ -94,10 +94,15 @@ export function advanced(save: Save, changed: () => void, steering: Steering) {
         stop();
         return;
       }
-      ambience({ tune: 'truck', siren: 1, engine: { kind: 'truck', speed: 0.7 } }, t);
+      ambience(
+        plane
+          ? { tune: 'plane', engine: { kind: 'plane', speed: 0.9, loud: t < 1.5 ? 1.3 : 0.67 } }
+          : { tune: 'truck', siren: 1, engine: { kind: 'truck', speed: 0.7 } },
+        t,
+      );
       if (t >= 1 && !said) {
         said = true;
-        void speak('Get the water!');
+        void speak(plane ? 'Get the fuel!' : 'Get the water!');
       }
     };
     preview = window.setInterval(tick, 60);
@@ -134,6 +139,7 @@ export function advanced(save: Save, changed: () => void, steering: Steering) {
   list.append(
     action('Hear voice', () => demo(false)),
     action('Hear driving mix', () => demo(true)),
+    action('Hear flight mix', () => demo(true, true)),
     action('Test tilt', calibrate),
     output,
     meter,

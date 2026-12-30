@@ -14,7 +14,16 @@ type Extra = { at: number; label: string; icon: string; action: () => void; choi
 export class Assignment {
   petSafe = false;
   cleared = false;
-  private completed = new Set<number>();
+  private completed = new Set<Extra>();
+  get sequence() {
+    return this.completed.size;
+  }
+  parked = false;
+  needsStairs = false;
+  stairsReady = false;
+  departing = false;
+  hatchClosed = false;
+  private fueling = false;
   private events: Extra[] = [];
   private tools = new Group();
   private pulse = 0;
@@ -24,6 +33,15 @@ export class Assignment {
   private moving?: Group;
   private pipe?: Mesh<HoseGeometry>;
   private hydrate = false;
+  private supply?: Mesh<HoseGeometry>;
+  private supplyPath = [
+    new Vector3(-9.55, 0.84, -0.85),
+    new Vector3(-9, 0.14, 0.12),
+    new Vector3(-5, 0.11, 0.4),
+    new Vector3(-2.7, 0.11, -0.25),
+    new Vector3(-2.18, 0.11, -4.65),
+    new Vector3(-1.76, 0.74, -5.2),
+  ];
   private filter = false;
   constructor(scene: Scene, job: Job, level: number, activity?: Trip['activity'], leg = 1, season?: Season) {
     scene.add(this.tools);
@@ -31,6 +49,16 @@ export class Assignment {
       const at = job.steps.findIndex((s) => s.id === id);
       if (at >= 0) this.events.push({ at, ...extra });
     };
+    if (job.kind === 'fire' && level >= 4)
+      this.events.push({
+        at: job.steps.length,
+        icon: '🔎',
+        label: 'Check the windows',
+        action: () => {
+          sounds.chime();
+          radio('All clear. Everybody is safe!');
+        },
+      });
     if (activity === 'pet')
       add('save', {
         label: 'Pick up the cat',
@@ -38,6 +66,15 @@ export class Assignment {
         action: () => {
           this.petSafe = true;
           sounds.chime();
+        },
+      });
+    if (activity === 'family')
+      add('aid', {
+        label: 'Bring the family together',
+        icon: '👨‍👧',
+        action: () => {
+          this.cleared = true;
+          radio('Your family is here. You’re safe together!');
         },
       });
     if (activity === 'storm')
@@ -106,6 +143,7 @@ export class Assignment {
           label: 'Fill the tank',
           icon: '⛽',
           action: () => {
+            this.fueling = true;
             this.pipe = new Mesh(new HoseGeometry(), navy);
             this.pipe.frustumCulled = false;
             this.tools.add(this.pipe);
@@ -139,8 +177,42 @@ export class Assignment {
           label: 'Park at gate ' + level,
           match: String(level),
           choices: [String((level % 10) + 1), String(((level + 3) % 10) + 1), String(level)].sort(),
-          action: sounds.brake,
+          action: () => {
+            this.parked = true;
+            sounds.brake();
+          },
         });
+      if (season !== 'Holiday' && [2, 4, 6, 8, 9, 10].includes(level)) {
+        this.needsStairs = true;
+        add('off', {
+          icon: '🪜',
+          label: 'Move the stairs',
+          action: () => {
+            sounds.gear();
+            this.stairsReady = true;
+          },
+        });
+      }
+      if (season !== 'Holiday' && level >= 3) {
+        add('close', {
+          icon: '🧳',
+          label: 'Close the cargo door',
+          action: () => {
+            this.hatchClosed = true;
+            sounds.door();
+          },
+        });
+        if (job.hard || level >= 6)
+          add('close', {
+            icon: '🚦',
+            label: 'Give the all clear',
+            ...(job.hard ? { choices: ['✋', '✓', '⚠'], match: '✓', label: 'All clear ✓' } : {}),
+            action: () => {
+              this.departing = true;
+              sounds.chime();
+            },
+          });
+      }
     } else if ((job.kind === 'fire' || job.kind === 'rescue') && level >= 4) {
       add('hose', {
         icon: '💧',
@@ -155,7 +227,7 @@ export class Assignment {
         label: 'Start the pump',
         action: () => {
           this.filter = true;
-          sounds.motor();
+          sounds.pump();
         },
       });
     } else if (job.kind === 'crash' && level >= 4) {
@@ -163,7 +235,7 @@ export class Assignment {
     }
   }
   private active(job: Job) {
-    return this.events.find((e) => e.at === job.index && !this.completed.has(e.at));
+    return this.events.find((e) => e.at === job.index && !this.completed.has(e));
   }
   waiting(job: Job) {
     return !!this.active(job);
@@ -171,7 +243,7 @@ export class Assignment {
   choices(job: Job) {
     const e = this.active(job)!;
     const finish = () => {
-      if (this.busy || this.completed.has(e.at)) return;
+      if (this.busy || this.completed.has(e)) return;
       this.busy = true;
       this.pulse = 0;
       e.action();
@@ -205,16 +277,16 @@ export class Assignment {
   update(job: Job, dt: number) {
     const assignment = this.active(job);
     if (this.cart) this.cart.visible = current(job)?.id === 'ramp' && !!assignment;
-    if (this.pump) this.pump.visible = current(job)?.id === 'close' && !!assignment;
+    if (this.pump) this.pump.visible = assignment?.label === 'Fill the tank';
     if (this.moving) this.moving.visible = current(job)?.id === 'bags' && !!assignment;
     if (!assignment || !this.busy) return;
-    this.pulse = Math.min(1, this.pulse + dt * (this.pipe ? 0.52 : 1.05));
+    this.pulse = Math.min(1, this.pulse + dt * (this.fueling ? 0.52 : 1.05));
     if (this.indicator) this.indicator.value = this.pulse;
     if (this.cart?.visible) this.cart.position.x = -5.85 - 5 * this.pulse * this.pulse;
     if (this.moving?.visible) {
       this.moving.position.set(-5.75 - 2 * this.pulse, 0.5 + Math.sin(this.pulse * Math.PI) * 1.2, 4.9 - this.pulse);
     }
-    if (this.pipe) {
+    if (this.pipe && this.fueling) {
       this.pipe.geometry.bend(
         [
           new Vector3(2.6, 0.93, 4.8),
@@ -226,14 +298,24 @@ export class Assignment {
       );
       if (this.pulse === 1) this.pipe.visible = false;
     }
-    if (this.hydrate && !this.filter && !this.tools.children.length) {
+    if (this.hydrate && !this.supply) {
+      this.supply = new Mesh(new HoseGeometry(), gold);
+      this.supply.frustumCulled = false;
+      this.tools.add(this.supply);
+    }
+    if (this.supply) {
+      this.supply.geometry.bend(this.supplyPath, this.filter ? this.pulse : 0);
+      this.supply.geometry.setDrawRange(0, Math.round(46 * (this.filter ? 1 : this.pulse)) * 48);
+    }
+    if (this.hydrate && !this.filter && this.tools.children.length === 1 && this.pulse > 0.92) {
       const coupling = tubeAt(0.124, 0.13, 0.24, '#c28d32', 0.47);
       coupling.rotation.z = Math.PI / 2;
       coupling.position.set(-1.61, 0.74, -5.2);
       this.tools.add(coupling, box(0.14, 0.24, 0.16, red, -1.47, 0.87, -5.2));
     }
     if (this.pulse === 1) {
-      this.completed.add(job.index);
+      this.completed.add(assignment);
+      this.fueling = false;
       this.busy = false;
       sounds.tank();
     }

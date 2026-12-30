@@ -24,11 +24,20 @@ const SAFE_TIME = 1.3;
 const RUN_IN = 45;
 
 export type Drive = {
-  level: Level; seed: number; traffic: Traffic;
-  x: number; sideSpeed: number; distance: number; speed: number; time: number;
-  hits: number; safeUntil: number;
+  level: Level;
+  seed: number;
+  traffic: Traffic;
+  x: number;
+  sideSpeed: number;
+  distance: number;
+  speed: number;
+  time: number;
+  hits: number;
+  safeUntil: number;
   /** Counts from 1. */
-  leg: number; legStart: number; tanks: number;
+  leg: number;
+  legStart: number;
+  tanks: number;
   /** Where the next stop is, once there are enough tanks. */
   stopAt: number | null;
   phase: 'moving' | 'stopped' | 'finished';
@@ -37,11 +46,23 @@ export type Drive = {
 export type Happened = { hit: boolean; tank: boolean; full: boolean; stopped: boolean };
 
 export function newDrive(levelNumber: number, seed = 1, level: Level = LEVEL_LIST[levelNumber - 1]!): Drive {
-  const own = levelNumber * 1000 + seed + (level.routeOffset??0);
+  const own = levelNumber * 1000 + seed + (level.routeOffset ?? 0);
   return {
-    level, seed: own, traffic: new Traffic(level, own, 0),
-    x: 0, sideSpeed: 0, distance: 0, speed: 0, time: 0, hits: 0, safeUntil: 0,
-    leg: 1, legStart: 0, tanks: 0, stopAt: null, phase: 'moving',
+    level,
+    seed: own,
+    traffic: new Traffic(level, own, 0),
+    x: 0,
+    sideSpeed: 0,
+    distance: 0,
+    speed: 0,
+    time: 0,
+    hits: 0,
+    safeUntil: 0,
+    leg: 1,
+    legStart: 0,
+    tanks: 0,
+    stopAt: null,
+    phase: 'moving',
   };
 }
 
@@ -71,9 +92,16 @@ export function step(d: Drive, steer: Steer, dt: number): Happened {
   const happened: Happened = { hit: false, tank: false, full: false, stopped: false };
   if (d.phase !== 'moving') return happened;
 
-  const wanted = steer.by === 'push'
-    ? steer.amount * SIDE_SPEED
-    : Math.max(-PLACE_SPEED, Math.min(PLACE_SPEED, (steer.amount * EDGE - d.x) * PLACE_PULL));
+  // Only settle an intentional tilt near a target. Never pull a centred or opposing grip.
+  if (!d.level.hard && steer.by === 'place' && Math.abs(steer.amount) > 0.27 && Number.isFinite(d.level.tanks)) {
+    const target = d.traffic.tanks.find((t) => !t.got && t.at > d.distance && t.at < d.distance + 10);
+    if (target && Math.abs(steer.amount * EDGE - target.x) < 1.32)
+      steer = { by: 'place', amount: 0.85 * steer.amount + (0.15 * target.x) / EDGE };
+  }
+  const wanted =
+    steer.by === 'push'
+      ? steer.amount * SIDE_SPEED
+      : Math.max(-PLACE_SPEED, Math.min(PLACE_SPEED, (steer.amount * EDGE - d.x) * PLACE_PULL));
   d.sideSpeed += (wanted - d.sideSpeed) * (1 - Math.exp(-RESPONSE * dt));
   d.x += d.sideSpeed * dt;
   if (Math.abs(d.x) > EDGE) {
@@ -99,7 +127,12 @@ export function step(d: Drive, steer: Steer, dt: number): Happened {
   }
   if (d.stopAt === null) {
     for (const tank of d.traffic.tanks) {
-      if (tank.got || Math.abs(tank.at - d.distance) > HALF_LENGTH || Math.abs(tank.x - d.x) > PICK_WIDTH) continue;
+      if (
+        tank.got ||
+        Math.abs(tank.at - d.distance) > HALF_LENGTH ||
+        Math.abs(tank.x - d.x) > PICK_WIDTH + (d.level.hard ? -0.08 : 0.09)
+      )
+        continue;
       tank.got = true;
       d.tanks += 1;
       happened.tank = true;

@@ -1,8 +1,24 @@
 /** Loads the models and surface pictures, and gives out copies that are cheap to draw. */
 import {
-  type BufferAttribute, type BufferGeometry, DataTexture, Float32BufferAttribute, Group, type InterleavedBufferAttribute,
-  LinearSRGBColorSpace, type Material, Matrix3, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, NearestFilter, type Object3D, RepeatWrapping,
-  SRGBColorSpace, type Texture, TextureLoader, Vector3,
+  type BufferAttribute,
+  type BufferGeometry,
+  DataTexture,
+  Float32BufferAttribute,
+  Group,
+  type InterleavedBufferAttribute,
+  LinearSRGBColorSpace,
+  type Material,
+  Matrix3,
+  Mesh,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  NearestFilter,
+  type Object3D,
+  RepeatWrapping,
+  SRGBColorSpace,
+  type Texture,
+  TextureLoader,
+  Vector3,
 } from 'three';
 import { type GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -10,7 +26,19 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const VEHICLES = ['truck', 'plane', 'sedan', 'taxi', 'suv', 'van'] as const;
 export type VehicleName = (typeof VEHICLES)[number];
-export const PEOPLE = ['firefighter', 'partner', 'crew', 'loader', 'pilot', 'man', 'woman', 'grandpa', 'grandma', 'girl', 'boy'] as const;
+export const PEOPLE = [
+  'firefighter',
+  'partner',
+  'crew',
+  'loader',
+  'pilot',
+  'man',
+  'woman',
+  'grandpa',
+  'grandma',
+  'girl',
+  'boy',
+] as const;
 export type PersonName = (typeof PEOPLE)[number];
 export const WALLS = ['brick-red', 'brick-tan', 'brick-dark', 'office', 'stone'] as const;
 
@@ -37,18 +65,22 @@ function once(key: string, get: () => Promise<void>): Promise<void> {
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const getModel = (name: string) => once(name, async () => void models.set(name, await loader.loadAsync(`/models/${name}.glb`)));
-const getTexture = (name: string) => once(`t:${name}`, async () => {
-  const map = await new TextureLoader().loadAsync(`/textures/${name}.webp`);
-  map.colorSpace = DATA.includes(name) ? LinearSRGBColorSpace : SRGBColorSpace;
-  map.wrapS = map.wrapT = RepeatWrapping;
-  map.anisotropy = 8;
-  textures.set(name, map);
-});
+const getTexture = (name: string) =>
+  once(`t:${name}`, async () => {
+    const map = await new TextureLoader().loadAsync(`/textures/${name}.webp`);
+    map.colorSpace = DATA.includes(name) ? LinearSRGBColorSpace : SRGBColorSpace;
+    map.wrapS = map.wrapT = RepeatWrapping;
+    map.anisotropy = 8;
+    textures.set(name, map);
+  });
 
+export const selected = (skin: 'truck' | 'plane') => getModel(skin);
 export const loadHeroes = () => Promise.all([getModel('truck'), getModel('plane')]);
 /** Everything a drive needs. */
-export const loadDrive = () => Promise.all([...VEHICLES.map(getModel), ...DATA.map(getTexture), ...COLOURS.map(getTexture)]);
+export const loadDrive = () =>
+  Promise.all([getModel('woman'), ...VEHICLES.map(getModel), ...DATA.map(getTexture), ...COLOURS.map(getTexture)]);
 /** The people for the stops. They are larger, so they come after. */
+export const loadStaff = () => Promise.all(['partner', 'loader'].map(getModel));
 export const loadPeople = () => Promise.all(PEOPLE.map(getModel));
 
 function found<T>(from: Map<string, T>, name: string): T {
@@ -70,7 +102,14 @@ const strip = (colour: boolean) => {
 };
 const [colours, shine, glows] = [strip(true), strip(false), strip(true)];
 const shared = new MeshStandardMaterial({
-  map: colours, roughnessMap: shine, metalnessMap: shine, roughness: 1, metalness: 1, emissiveMap: glows, emissive: '#ffffff', emissiveIntensity: GLOW,
+  map: colours,
+  roughnessMap: shine,
+  metalnessMap: shine,
+  roughness: 1,
+  metalness: 1,
+  emissiveMap: glows,
+  emissive: '#ffffff',
+  emissiveIntensity: GLOW,
 });
 const swatches: string[] = [];
 
@@ -85,7 +124,14 @@ function swatch(material: MeshStandardMaterial): number {
   };
   write(colours, material.color.clone().convertLinearToSRGB().toArray());
   write(shine, [0, material.roughness, material.metalness]);
-  write(glows, material.emissive.clone().multiplyScalar(material.emissiveIntensity / GLOW).convertLinearToSRGB().toArray());
+  write(
+    glows,
+    material.emissive
+      .clone()
+      .multiplyScalar(material.emissiveIntensity / GLOW)
+      .convertLinearToSRGB()
+      .toArray(),
+  );
   return n;
 }
 
@@ -102,8 +148,14 @@ function flatten(mesh: Mesh, u: number | null): BufferGeometry {
     return new Float32BufferAttribute(out, 3);
   };
   for (const name of Object.keys(shape.attributes)) shape.deleteAttribute(name);
-  shape.setAttribute('position', copy('position', (p) => p.applyMatrix4(mesh.matrixWorld)));
-  shape.setAttribute('normal', copy('normal', (n) => n.applyMatrix3(turn).normalize()));
+  shape.setAttribute(
+    'position',
+    copy('position', (p) => p.applyMatrix4(mesh.matrixWorld)),
+  );
+  shape.setAttribute(
+    'normal',
+    copy('normal', (n) => n.applyMatrix3(turn).normalize()),
+  );
   if (u !== null) {
     const count = shape.getAttribute('position').count;
     shape.setAttribute('uv', new Float32BufferAttribute(Array.from({ length: count }, () => [(u + 0.5) / SWATCHES, 0.5]).flat(), 2));
@@ -146,7 +198,9 @@ export function vehicle(name: VehicleName, glossy: string[], colour?: string): G
     });
     for (const [key, items] of groups) {
       const [part, own] = key.split('|') as [string, string];
-      const shape = mergeGeometries(items.map(({ mesh }) => flatten(mesh, own ? null : swatch(mesh.material as MeshStandardMaterial))));
+      const shape = mergeGeometries(
+        items.map(({ mesh }) => flatten(mesh, own ? null : swatch(mesh.material as MeshStandardMaterial))),
+      );
       const mesh = new Mesh(shape, own ? (items[0]!.mesh.material as Material) : shared);
       mesh.name = part;
       mesh.userData.own = own;
@@ -158,7 +212,8 @@ export function vehicle(name: VehicleName, glossy: string[], colour?: string): G
   }
   const copy = master.clone();
   copy.traverse((o) => {
-    if (o instanceof Mesh && o.userData.own) o.material = coat(o.material as MeshStandardMaterial, o.userData.own === glossy[0] ? colour : undefined);
+    if (o instanceof Mesh && o.userData.own)
+      o.material = coat(o.material as MeshStandardMaterial, o.userData.own === glossy[0] ? colour : undefined);
   });
   return copy;
 }

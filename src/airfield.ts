@@ -1,3 +1,5 @@
+import type { Assignment } from './bonus.ts';
+import { airports, rampTeam } from './groundOps.ts';
 import { CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, Scene, Vector3 } from 'three';
 import type { PersonName } from './assets.ts';
 import { sounds } from './audio.ts';
@@ -42,6 +44,7 @@ export class Airfield {
     updates: ((seconds: number, dt: number) => void)[],
     level: number,
     weather: Weather,
+    extra: Assignment,
   ) {
     this.scene = sceneRoot;
     this.job = job;
@@ -56,7 +59,7 @@ export class Airfield {
       ground('asphalt', 190, 140, 9, 0, 0, -10, { normal: true, color: '#d9dbdd', roughness: weather === 'rain' ? 0.3 : 0.93 }),
       ground('grass', 300, 90, 12, 0, -0.02, -115, { color: '#a9c27c' }),
       terminal(-26, -9, -Math.PI / 2),
-      terminal(20, -62, 0),
+      ...(airports[level - 1] === 'hub' || airports[level - 1] === 'metro' ? [terminal(20, -62, 0)] : []),
     );
     const lines = new Group();
     lines.add(
@@ -82,7 +85,9 @@ export class Airfield {
     plane.scale.setScalar(PLANE_SIZE);
     plane.position.set(0, 0, PLANE_Z);
     plane.rotation.y = Math.PI / 2;
-    scene.add(far, third, plane, ...bridges);
+    scene.add(plane);
+    if (airports[level - 1] !== 'regional') scene.add(far, bridges[0]!);
+    if (airports[level - 1] === 'hub') scene.add(third, bridges[1]!);
     const riders = plane.children.filter((o) => o.name === 'riders');
     this.updates.push(() => {
       // The seats are empty until the next passengers are in.
@@ -122,7 +127,14 @@ export class Airfield {
       door.position.x = DOOR.x - this.planeDoor * 1.02;
       door.scale.setScalar(1);
     });
-    scene.add(stairs());
+    this.updates.push(rampTeam(scene, job, level, extra, plane, stairs()));
+    this.updates.push(() => {
+      for (const part of [door, hatch, opening, hold]) part.position.z = PLANE_Z;
+      if (current(job)?.id === 'off' && extra.waiting(job)) {
+        door.visible = opening.visible = hold.visible = hatch.visible = false;
+      } else door.visible = opening.visible = hold.visible = hatch.visible = true;
+      if (current(job)?.id === 'close') hatch.rotation.x = extra.waiting(job) && !extra.hatchClosed ? -0.42 : 1.02;
+    });
 
     // The baggage car, and the bags still in the plane.
     const car = baggageCar();

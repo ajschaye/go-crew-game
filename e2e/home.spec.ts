@@ -65,6 +65,7 @@ test('a level with two stops goes on after the first', async ({ page }) => {
   await expect(page.locator('.goal')).toContainText('Stop 1 of 2');
   await skipToStop(page);
   await doStop(page);
+  await press(page, 'Check the windows');
   await expect(page.getByRole('button', { name: 'Good job!' })).toBeVisible();
   await press(page, 'Go!');
   await expect(page.locator('.goal')).toContainText('○○○○  Stop 2 of 2');

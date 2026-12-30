@@ -103,6 +103,7 @@ export function base(player: Player, go: Go) {
       home,
       grid(
         action('Cat on the balcony', () => trip('pet', 'truck', 'rescue', 3), 'tile', '🐈'),
+        action('Stranded family', () => trip('family', 'truck', 'crash', 3), 'tile', '👨‍👧'),
         action('Storm rescue', () => trip('storm', 'truck', 'crash', 7, 'rain'), 'tile', '⛈️'),
         action('Holiday flight', () => trip('custom', 'plane', 'airport', 8, 'night', 'Holiday'), 'tile', '🎄'),
       ),
@@ -171,7 +172,7 @@ export function base(player: Player, go: Go) {
         refresh();
       }),
       ...(activity === 'tour' ? [] : [length, ...calls]),
-      options('Sky', ['Day', 'Rain', 'Night', 'Dawn', 'Sunset'], 'Day', (v) => {
+      options('Sky', ['Day', 'Rain', 'Night', 'Dawn', 'Sunset', 'Dusk'], 'Day', (v) => {
         weather = v.toLowerCase() as Weather;
         refresh();
       }),
@@ -195,6 +196,7 @@ export function base(player: Player, go: Go) {
       ['🚒', 'First call', stats.fires || p.done.truck || p.doneHard.truck],
       ['🪽', 'Pilot', stats.flights || p.done.plane || p.doneHard.plane],
       ['🛡️', 'No hits', stats.clean],
+      ['🎯', 'First three', stats.bonus],
       ['🌙', 'Night owl', stats.night],
       ['🛟', 'Coast guard', stats.sea],
       ['🚁', 'Air rescue', stats.air],

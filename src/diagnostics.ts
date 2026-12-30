@@ -33,12 +33,44 @@ export class FrameReport {
     };
   }
 }
-export const diagnostics = { frames: new FrameReport(), graphics: 0, errors: 0 };
+type Phase = { frames: number; seconds: number; geometries: number; textures: number };
+export function measure(key: string, elapsed: number, memory: { geometries: number; textures: number }) {
+  let sample = diagnostics.phases.get(key);
+  if (!sample) {
+    sample = { frames: 0, seconds: 0, geometries: 0, textures: 0 };
+    diagnostics.phases.set(key, sample);
+  }
+  sample.frames++;
+  sample.seconds += elapsed;
+  sample.geometries = Math.max(memory.geometries, sample.geometries);
+  sample.textures = Math.max(memory.textures, sample.textures);
+}
+export const diagnostics = { phases: new Map<string, Phase>(), frames: new FrameReport(), graphics: 0, errors: 0 };
 export function reportText() {
   const s = diagnostics.frames.summary;
   const detail = s
     ? `Last game · ${s.seconds}s · ${s.fps} fps average\nFrame times in ms · median ${s.median} · 95th percentile ${s.p95}\n${s.stalls} frames over 100 ms · peak ${s.draws} draws · ${s.triangles.toLocaleString()} triangles`
     : 'Play a game to check frame rate here.';
   const help = s && s.seconds >= 10 && s.fps < 35 ? '\nTry Speed graphics for smoother play.' : '';
-  return detail + '\nThis session · ' + diagnostics.graphics + ' graphics resets · ' + diagnostics.errors + ' errors' + help;
+  const rows = Array.from(
+    diagnostics.phases,
+    ([key, v]) =>
+      key +
+      ' · ' +
+      Math.round(v.frames / Math.max(v.seconds, 0.001)) +
+      ' fps · peak ' +
+      v.geometries +
+      ' geometries · ' +
+      v.textures +
+      ' textures',
+  );
+  return (
+    [detail, ...rows].join('\n') +
+    '\nThis session · ' +
+    diagnostics.graphics +
+    ' graphics resets · ' +
+    diagnostics.errors +
+    ' errors' +
+    help
+  );
 }

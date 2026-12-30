@@ -84,7 +84,7 @@ export class Flame extends Group {
     const fire = new Mesh(sheet, this.material);
     fire.scale.set(size * 1.15, size * 1.7, 1);
     fire.renderOrder = 2;
-    this.smoke = new Smoke(smoky, size * 0.9, '#33302e', seed);
+    this.smoke = new Smoke(smoky, size * 0.9, smoky > 4 ? '#1c1b1a' : '#524d46', seed);
     this.smoke.position.y = size * 0.9;
     this.add(this.smoke, fire);
   }
@@ -93,7 +93,7 @@ export class Flame extends Group {
     this.material.uniforms.time!.value = seconds;
     this.material.uniforms.life!.value = this.life;
     // Water on a fire makes white steam.
-    this.smoke.update(seconds, this.life > 0 ? 0.55 : 0);
+    this.smoke.update(seconds, this.life * 0.61);
   }
 }
 
@@ -158,14 +158,15 @@ export class Water extends Group {
     this.visible = false;
   }
 
-  update(seconds: number, from: Vector3, to: Vector3): void {
+  update(seconds: number, from: Vector3, to: Vector3, pressure = 1): void {
     const spots = this.drops.geometry.getAttribute('position');
     const length = from.distanceTo(to);
+    const arc = (u: number) => 4.905 * (length / (11 + pressure * 9)) ** 2 * u * (1 - u);
     for (const [i, v] of this.path.entries()) {
       v.lerpVectors(from, to, i / 6);
-      v.y += Math.sin((i * Math.PI) / 6) * length * 0.09;
+      v.y += arc(i / 6);
     }
-    this.stream.geometry.bend(this.path, 1);
+    this.stream.geometry.bend(this.path, pressure);
     const side = new Vector3()
       .subVectors(to, from)
       .cross(new Vector3(0, 1, 0))
@@ -177,7 +178,7 @@ export class Water extends Group {
       spots.setXYZ(
         n,
         from.x + (to.x - from.x) * t + side.x * a,
-        from.y + (to.y - from.y) * t + Math.sin(t * Math.PI) * length * 0.09 + b,
+        from.y + (to.y - from.y) * t + arc(t) + b,
         from.z + (to.z - from.z) * t + side.z * a,
       );
     }

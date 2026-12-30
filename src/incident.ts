@@ -16,12 +16,24 @@ export function dampWindow(scene: Scene, f: Fire, z: number) {
     new MeshBasicMaterial({ transparent: true, opacity: 0, color: '#0a141a', depthWrite: false }),
   );
   stain.position.set(f.x, f.y + 0.88, z + 0.16);
-  scene.add(stain, steam);
+  const runoff = new Group();
+  for (let i = 0; i < 6; i++) {
+    const h = f.y + 0.7;
+    runoff.add(box(0.034 + i * 0.012, h, 0.025, paint('#67acc7'), f.x - 0.6 + i * 0.23, h * 0.5, z + 0.47));
+  }
+  const puddle = cylinder(white, 0.86, 0.015, f.x, 0.135, z + 1.26);
+  puddle.material = paint('#547188', 0.09, 0.51);
+  scene.add(stain, steam, runoff, puddle);
   let previous = 1,
     mist = 0;
   return (time: number, dt: number) => {
     mist = Math.max(0, mist - dt * 0.7);
     if (f.life < previous) mist = 0.82;
+    runoff.visible = mist > 0.08;
+    runoff.scale.y = 0.99 - 0.14 * Math.sin(time * 2);
+    runoff.position.y = (1 - runoff.scale.y) * f.y;
+    puddle.visible = f.life < 1;
+    puddle.scale.x = 1.7 * (1 - f.life);
     previous = f.life;
     steam.update(time * 1.9, mist);
     stain.material.opacity = (1 - f.life) * 0.56;

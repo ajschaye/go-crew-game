@@ -1,3 +1,5 @@
+import { truckCab } from './vehicles.ts';
+import { Person } from './person.ts';
 import { kit } from './crew.ts';
 import { depot } from './depot.ts';
 import { type Group, PerspectiveCamera, Scene, MeshStandardMaterial, Mesh, PlaneGeometry, type WebGLRenderer } from 'three';
@@ -14,6 +16,12 @@ const WIDTHS: Record<SkinId, number> = { truck: 8.6, plane: 12.2 };
 export class Showroom {
   /** The vehicle on show, or null for both. */
   only: SkinId | null = null;
+  private team: Person[] = [];
+  private clock = 0;
+  staff() {
+    this.team = [new Person('partner'), new Person('loader')];
+    this.scene.add(...this.team);
+  }
   private color = -1;
   private scene = new Scene();
   private camera = new PerspectiveCamera(FOV, 1, 0.1, 400);
@@ -41,6 +49,8 @@ export class Showroom {
     this.color = kit.wear.color;
     for (const old of this.vehicles) this.scene.remove(old.model);
     this.vehicles = SKIN_IDS.map((id) => ({ id, model: VEHICLES[id]() }));
+    const truck = this.vehicles.find((v) => v.id === 'truck');
+    if (truck) truckCab(truck.model);
     this.scene.add(...this.vehicles.map((v) => v.model));
   }
 
@@ -54,6 +64,20 @@ export class Showroom {
       model.scale.setScalar(room / WIDTHS[id]);
       model.position.set(this.only ? 0 : (n ? 0.5 : -0.5) * halfWidth, this.only ? halfHeight * 0.31 : 0, 0);
       model.rotation.y = Math.PI + (n ? 1 : -1) * 0.8 + Math.sin(seconds * 0.52 + n) * 0.26;
+    });
+    const dt = Math.max(0, Math.min(0.1, seconds - this.clock));
+    this.clock = seconds;
+    this.team.forEach((p, i) => {
+      p.visible = !this.only;
+      if (!p.visible) return;
+      const side = i ? 1 : -1;
+      const size = Math.min(1, halfWidth / 8);
+      p.scale.setScalar(size);
+      p.position.z = 2.6;
+      p.position.x = side * halfWidth * (0.13 + 0.028 * Math.sin(seconds * 0.91 + i));
+      p.gesture = Math.sin(seconds * 0.91 + i) > 0.12 ? 'wave' : 'point';
+      p.rest.face = side * 0.74;
+      p.update(dt);
     });
     this.scene.children.forEach((o) => o instanceof Mesh && (o.position.y = this.only ? halfHeight * 0.31 : 0));
     this.camera.aspect = aspect;
