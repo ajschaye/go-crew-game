@@ -16,6 +16,8 @@ export type Settings = { feel: Feel; hits: Hits; timer: boolean; sound: boolean 
 export type Save = { players: [Player | null, Player | null]; settings: Settings };
 
 const KEY = 'go-crew.save';
+/** Saves from before version 2 hold the old default of 1 hit, which nobody chose, so it is not kept. */
+const VERSION = 2;
 /** Where the tilt test kept its one setting. */
 const OLD_FEEL_KEY = 'go-crew.feel';
 
@@ -50,11 +52,12 @@ export function load(store: Store = localStorage): Save {
   }
   const players: unknown[] = Array.isArray(raw.players) ? raw.players : [];
   const s = fields(raw.settings);
+  const hits = raw.version === VERSION || s.hits !== 1 ? s.hits : undefined;
   return {
     players: [readPlayer(players[0]), readPlayer(players[1])],
     settings: {
       feel: isFeel(s.feel) ? s.feel : isFeel(oldFeel) ? oldFeel : 'gentle',
-      hits: HITS.find((h) => h === s.hits) ?? 1,
+      hits: HITS.find((h) => h === hits) ?? 3,
       timer: s.timer === true,
       sound: s.sound !== false,
     },
@@ -63,7 +66,7 @@ export function load(store: Store = localStorage): Save {
 
 export function store(save: Save, to: Store = localStorage): void {
   try {
-    to.setItem(KEY, JSON.stringify(save));
+    to.setItem(KEY, JSON.stringify({ version: VERSION, ...save }));
   } catch {
     // Private browsing can refuse. Progress then lasts until the page closes.
   }

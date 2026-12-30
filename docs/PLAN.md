@@ -33,7 +33,7 @@ vehicle, scenery, traffic, pickup, sounds and list of tasks. The engine never ch
 - **Moving:** the vehicle goes forward by itself. The player steers around obstacles.
 - **Pickups:** each leg needs a set number of tanks before its stop. The stop appears only once the player
   has enough, so missing tanks means a longer drive and never a dead end.
-- **Hits:** a parent setting with three choices: 1 hit restarts the level (the default), 3 hits, or no limit.
+- **Hits:** a parent setting with three choices: 1 hit restarts the level, 3 hits (the default), or no limit.
 - **Losing:** the level restarts from its beginning, even after the first stop.
 - **Progress:** one slot for each child, found by a picture they pick. No names. Saved on that device only.
 - **Timer:** off by default, with a setting to turn it on. It counts up and never ends a level.

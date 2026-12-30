@@ -6,7 +6,7 @@ const memory = (start: Record<string, string> = {}) => {
   const kept = new Map(Object.entries(start));
   return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
 };
-const DEFAULTS = { feel: 'gentle', hits: 1, timer: false, sound: true };
+const DEFAULTS = { feel: 'gentle', hits: 3, timer: false, sound: true };
 
 describe('load', () => {
   it('starts empty with the default settings', () => {
@@ -33,6 +33,16 @@ describe('load', () => {
   it('keeps the good parts of a damaged save and limits the level count', () => {
     const text = '{"players":[{"picture":"dog","done":{"truck":99,"plane":"2"}}]}';
     expect(load(memory({ 'go-crew.save': text })).players[0]).toEqual({ picture: 'dog', done: { truck: 10, plane: 0 } });
+  });
+
+  it('moves an old save from 1 hit to 3, but keeps 1 hit when it is chosen later', () => {
+    const at = memory({ 'go-crew.save': '{"players":[{"picture":"dog","done":{"truck":2}}],"settings":{"hits":1}}' });
+    const save = load(at);
+    expect(save.settings.hits).toBe(3);
+    expect(save.players[0]?.done.truck).toBe(2);
+    save.settings.hits = 1;
+    store(save, at);
+    expect(load(at).settings.hits).toBe(1);
   });
 
   it('works when the browser refuses storage', () => {

@@ -6,6 +6,7 @@ export const seed = (page: Page, { done = 0, settings = {} }: { done?: number; s
     // Only the first load, so a test can check what the game itself saved.
     if (localStorage.getItem('go-crew.save')) return;
     localStorage.setItem('go-crew.save', JSON.stringify({
+      version: 2,
       players: [{ picture: 'dog', done: { truck: d, plane: 0 } }, null],
       settings: { feel: 'gentle', hits: 0, timer: false, sound: true, ...(s as object) },
     }));

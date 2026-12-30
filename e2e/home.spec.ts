@@ -76,14 +76,14 @@ test('a quick tap does not open the grown-up settings, and holding does', async 
   await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();
   await hold(page, 1500);
   await expect(page.getByRole('button', { name: 'Gentle' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: '1 hit' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '3 hits' })).toHaveAttribute('aria-pressed', 'true');
   await press(page, 'Quick');
-  await press(page, '3 hits');
+  await press(page, '1 hit');
   await expect(page.locator('#readout')).toContainText('full at 16');
   await page.reload();
   await hold(page, 1500);
   await expect(page.getByRole('button', { name: 'Quick' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: '3 hits' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '1 hit' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('erasing a player asks twice', async ({ page }) => {
