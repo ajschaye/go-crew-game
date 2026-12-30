@@ -1,17 +1,22 @@
+import { action } from './controls.ts';
+import { Highlights } from './replay.ts';
+import { radio } from './audio.ts';
+import { type Trip, routes, calm } from './crew.ts';
+import { startDrive, callFor, rescueCount, bagTag, tags } from './missions.ts';
 import type { WebGLRenderer } from 'three';
 import { Arrival } from './arrival.ts';
 import { loadPeople } from './assets.ts';
 import { ambience, quiet, sounds, speak } from './audio.ts';
 import { keepAwake } from './awake.ts';
 import { button, h, heading } from './dom.ts';
-import { type Drive, leaveStop, newDrive, step } from './drive.ts';
+import { type Drive, leaveStop, step } from './drive.ts';
 import type { Steering } from './input/steering.ts';
 import { current, press, type StepId } from './job.ts';
-import { levelFor, type Mode } from './levels.ts';
+import { type Mode } from './levels.ts';
 import { type Line, LINES } from './phrases.ts';
 import type { Settings } from './save.ts';
 import { DriveView } from './scene.ts';
-import { LEVELS, SKINS, type SkinId, stopKind, STOPS } from './skins.ts';
+import { LEVELS, SKINS, type SkinId, STOPS } from './skins.ts';
 
 const STRAIGHT_MS = 1200;
 const FADE_MS = 350;
@@ -20,14 +25,32 @@ const THANKS_MS = 2800;
 /** Say again what to do when nothing has happened for this long. */
 const REMIND_SECONDS = 9;
 /** What the crew member answers when the work begins. */
-const ANSWERS: Partial<Record<StepId, Line>> = { open: 'Got it!', tool: 'Got it!', hose: 'Got it!', tank: 'Got it!', save: 'On my way!', off: 'Okay!', ramp: 'Okay!', on: 'Okay!' };
+const ANSWERS: Partial<Record<StepId, Line>> = {
+  open: 'Got it!',
+  tool: 'Got it!',
+  hose: 'Got it!',
+  tank: 'Got it!',
+  save: 'On my way!',
+  off: 'Okay!',
+  ramp: 'Okay!',
+  on: 'Okay!',
+};
 const NO_TILT = 'No tilt here. Hold the left or right side of the screen to steer.';
 
 type Options = {
-  skin: SkinId; level: number; mode: Mode; settings: Settings; steering: Steering; ui: HTMLElement; canvas: HTMLCanvasElement;
+  skin: SkinId;
+  level: number;
+  mode: Mode;
+  settings: Settings;
+  steering: Steering;
+  ui: HTMLElement;
+  canvas: HTMLCanvasElement;
   /** Seconds that one frame may make up for. More than a blink only where the picture does not matter. */
   catchUp: number;
-  won: () => void; next: () => void; home: () => void;
+  trip?: Trip;
+  won: (result: { clean: boolean; night: boolean; photo?: string; fires: number; flights: number; people: number }) => void;
+  next: () => void;
+  home: () => void;
 };
 
 /** One visit to a level: getting ready, driving, the stops, pausing, and the end. */
@@ -37,6 +60,18 @@ export class Play {
   arrival: Arrival | null = null;
   private o: Options;
   private view: DriveView;
+  private memories = new Highlights();
+  private score = { people: 0, flights: 0, fires: 0 };
+  private lastRain = 0;
+  private quick = false;
+  private deck = h('div', { class: 'dashboard' });
+  private controls = h('div', { class: 'on-road' });
+  private get tour() {
+    return this.o.trip?.activity === 'tour';
+  }
+  private get noLoss() {
+    return this.tour || this.o.trip?.activity === 'practice';
+  }
   private driving = false;
   /** Changes whenever the drive starts or stops, so a start that was interrupted knows to give up. */
   private run = 0;
@@ -61,9 +96,32 @@ export class Play {
   constructor(o: Options) {
     this.o = o;
     this.drive = this.fresh();
-    this.view = new DriveView(o.skin, o.level, this.drive.level.weather);
+    this.view = new DriveView(o.skin, o.level, this.drive.level.weather, false, this.o.trip);
     this.notice.setAttribute('role', 'status');
-    this.hud = h('div', { class: 'hud' }, this.lives, this.goal, button('Stop', () => this.pause(), { class: 'red' }));
+    this.hud = h(
+      'div',
+      { class: 'hud' },
+      this.lives,
+      this.goal,
+      button('Stop', () => this.pause(), { class: 'red' }),
+    );
+    const view = action(
+      'View',
+      () => {
+        this.view.cockpit = !this.view.cockpit;
+        this.deck.hidden = !this.view.cockpit;
+        view.setAttribute('aria-pressed', String(this.view.cockpit));
+      },
+      'chip',
+      '👀',
+    );
+    this.deck.classList.add(o.skin);
+    this.deck.hidden = true;
+    this.deck.append(h('b', {}, 'GO CREW'), h('output', {}));
+    this.controls.append(
+      view,
+      action(o.skin === 'truck' ? 'Horn' : 'Chime', o.skin === 'truck' ? sounds.horn : sounds.chime, 'chip', '📣'),
+    );
     this.task = h('div', { class: 'task' });
     this.task.hidden = true;
     this.bubble.type = 'button';
@@ -71,20 +129,30 @@ export class Play {
     // A tap on the words says them again.
     this.bubble.addEventListener('click', () => this.line && this.talk(this.line));
     this.goal.addEventListener('click', () => {
+      if (!this.arrival) {
+        radio(this.tour ? (this.goal.textContent ?? '') : this.drive.tanks + ' of ' + this.drive.level.tanks);
+        return;
+      }
       const step = this.arrival && current(this.arrival.job);
-      if (step) void speak(step.word);
+      if (this.arrival?.extra.waiting(this.arrival.job)) radio(this.goal.textContent ?? '');
+      else if (step) void speak(step.word);
     });
-    o.ui.replaceChildren(this.curtain, this.ring, this.bubble, this.hud, this.task, this.notice, this.panel);
+    o.ui.replaceChildren(this.curtain, this.ring, this.deck, this.controls, this.bubble, this.hud, this.task, this.notice, this.panel);
     // They are large, so they are fetched while the child is driving.
     void loadPeople().catch(() => {});
     this.say('');
   }
 
-  private fresh = (): Drive => newDrive(this.o.level, 1, levelFor(this.o.skin, this.o.mode, this.o.level));
+  private fresh = (): Drive => startDrive(this.o.skin, this.o.level, this.o.mode, this.o.trip);
 
   /** Call this straight from a tap, because iOS only asks for tilt permission then. */
   async go(): Promise<void> {
     const { steering, skin } = this.o;
+    if (this.drive.phase === 'stopped') {
+      void this.arrive();
+      return;
+    }
+    this.controls.hidden = false;
     const mine = ++this.run;
     this.panel.hidden = true;
     this.hud.hidden = false;
@@ -104,6 +172,16 @@ export class Play {
       this.say(NO_TILT);
     }
     void speak(this.toldGoal ? 'Go!' : SKINS[skin].collect);
+    if (!this.toldGoal) {
+      setTimeout(() => {
+        if (this.run !== mine || !this.driving || this.drive.stopAt !== null) return;
+        const place = routes[skin][this.o.level - 1]!;
+        const call = callFor(skin, this.o.level, this.drive.leg, this.o.trip);
+        const title = this.tour ? 'Free ride' : STOPS[call] + ' · ' + place;
+        this.tell(title, mine);
+        radio(title);
+      }, 2300);
+    }
     this.toldGoal = true;
     this.driving = true;
     void keepAwake(true);
@@ -130,6 +208,7 @@ export class Play {
     this.arrival = null;
     this.o.ui.classList.remove('at-stop');
     quiet();
+    this.memories.close();
     this.view.dispose();
   }
 
@@ -142,8 +221,17 @@ export class Play {
   frame(renderer: WebGLRenderer, seconds: number, elapsed: number, aspect: number): void {
     const { steering, settings, catchUp } = this.o;
     this.hum(seconds);
+    if (this.drive.level.weather === 'rain' && seconds - this.lastRain > 1 && this.panel.hidden) {
+      sounds.rain();
+      this.lastRain = seconds;
+    }
     if (this.arrival) {
-      this.arrival.frame(renderer, seconds, Math.min(elapsed, Math.min(catchUp, 0.25)), aspect);
+      const scene = this.arrival;
+      const dt = this.panel.hidden ? Math.min(elapsed, Math.min(catchUp, 0.25)) : 0;
+      const fast = scene.active && scene.job.mode === 'watch' ? (this.quick ? 7 : scene.job.kind === 'airport' ? 1.85 : 1) : 1;
+      for (let i = 1; i < fast; i++) scene.advance(seconds, dt * Math.min(1, fast - i));
+      scene.frame(renderer, seconds, dt, aspect);
+      if (scene.active) this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
       this.guide(elapsed);
       this.showBubble(elapsed);
       this.showStick();
@@ -157,19 +245,32 @@ export class Play {
       let stopped = false;
       for (let left = Math.min(elapsed, catchUp); left > 0 && !stopped; left -= 0.05) {
         const now = step(drive, steering.value, Math.min(left, 0.05));
-        if (now.hit) sounds.bump();
-        if (now.tank) sounds.tank();
-        if (now.full) {
-          void speak('You got it all!');
-          this.tell('You got it all!', this.run);
+        if (now.hit) {
+          sounds.bump();
+          if (!calm()) this.lives.animate([{ transform: 'scale(1.1)' }, { transform: 'scale(1)' }], 250);
         }
-        stopped = now.stopped || (!!settings.hits && drive.hits >= settings.hits);
+        if (now.tank) {
+          sounds.tank();
+          if (!this.tour && !calm()) this.goal.animate([{ transform: 'scale(1.16)' }, { transform: 'scale(1)' }], 310);
+        }
+        if (now.full) {
+          const call = callFor(this.o.skin, this.o.level, drive.leg, this.o.trip);
+          void speak(STOPS[call]);
+          this.tell(STOPS[call] + '  •  ' + routes[this.o.skin][this.o.level - 1], this.run);
+        }
+        stopped = now.stopped || (!this.noLoss && !!settings.hits && drive.hits >= settings.hits);
       }
-      if (settings.hits && drive.hits >= settings.hits) this.lose();
+      if (!this.noLoss && settings.hits && drive.hits >= settings.hits) this.lose();
       else if (stopped) void this.arrive();
     }
     this.showStatus();
     this.view.draw(renderer, this.drive, seconds, aspect);
+    if (this.driving && !this.tour && this.drive.time < 4) this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
+    if (!this.deck.hidden)
+      set(
+        this.deck.lastElementChild as HTMLElement,
+        Math.round(this.drive.speed * (this.o.skin === 'truck' ? 2.24 : 12)) + (this.o.skin === 'truck' ? ' MPH' : ' KT'),
+      );
   }
 
   /** The siren is on for the whole drive, and stays on, further away, while the crew works. */
@@ -180,7 +281,15 @@ export class Play {
     // Nothing but the engine while a panel asks something.
     const waiting = !this.panel.hidden;
     if (arrival) ambience({ tune: 'stop', siren: truck && !waiting ? 0.16 : 0, engine: { kind: skin, speed: 0, loud: 0.4 } }, seconds);
-    else ambience({ tune: waiting ? null : skin, siren: truck && !waiting ? 1 : 0, engine: { kind: skin, speed: driving ? Math.min(1, drive.speed / 28) : 0, loud: waiting ? 0.4 : 1 } }, seconds);
+    else
+      ambience(
+        {
+          tune: waiting ? null : skin,
+          siren: truck && !waiting ? 1 : 0,
+          engine: { kind: skin, speed: driving ? Math.min(1, drive.speed / 28) : 0, loud: waiting ? 0.4 : 1 },
+        },
+        seconds,
+      );
   }
 
   /** Somebody in the scene says a line. */
@@ -223,13 +332,22 @@ export class Play {
   }
 
   private showStatus(): void {
-    const { drive, o: { settings, level, skin } } = this;
+    const {
+      drive,
+      o: { settings, level, skin },
+    } = this;
+    if (this.tour) {
+      set(this.lives, 'Free ride');
+      set(this.goal, Math.round(drive.distance) + ' m');
+      return;
+    }
     const hearts = settings.hits ? '❤️'.repeat(Math.max(0, settings.hits - drive.hits)) : '';
     set(this.lives, [`Level ${level}`, hearts, settings.timer ? `⏱ ${Math.floor(drive.time)}` : ''].filter(Boolean).join('  '));
     const need = drive.level.tanks;
     const have = Math.min(need, drive.tanks);
     const stops = drive.level.stops > 1 ? `  Stop ${drive.leg} of ${drive.level.stops}` : '';
     set(this.goal, `${SKINS[skin].tank} ${'●'.repeat(have)}${'○'.repeat(need - have)}${stops}`);
+    this.goal.style.setProperty('--fill', (have / need) * 100 + '%');
     if (this.goal.ariaLabel !== `${have} of ${need} tanks`) this.goal.ariaLabel = `${have} of ${need} tanks`;
   }
 
@@ -246,7 +364,10 @@ export class Play {
   private async arrive(): Promise<void> {
     this.stop();
     const { skin, level, canvas, mode, settings } = this.o;
-    const kind = stopKind(skin, level, this.drive.leg);
+    const kind = callFor(skin, level, this.drive.leg, this.o.trip);
+    this.controls.hidden = this.deck.hidden = true;
+    if (skin === 'truck') sounds.brake();
+    else sounds.landing();
     void speak(STOPS[kind]);
     this.hud.hidden = true;
     const mine = this.run;
@@ -256,25 +377,47 @@ export class Play {
           await loadPeople();
           break;
         } catch {
-          this.say('No internet. Trying again...');
+          this.curtain.classList.remove('shut');
+          this.ask([heading('Get ready!'), h('p', {}, 'Check your connection. Trying again…'), this.homeButton()]);
+
           await new Promise((done) => setTimeout(done, 2000));
           if (mine !== this.run) return;
         }
       }
       if (mine !== this.run) return;
       this.say('');
-      this.arrival = new Arrival(skin, kind, level, this.drive.leg >= this.drive.level.stops, this.drive.level.weather, canvas, { hard: mode === 'hard', thumb: settings.walk === 'thumb' });
+      this.panel.hidden = true;
+      this.arrival = new Arrival(skin, kind, level, this.drive.leg >= this.drive.level.stops, this.drive.level.weather, canvas, {
+        hard: mode === 'hard' && this.o.trip?.activity !== 'practice',
+        thumb: settings.walk === 'thumb',
+        activity: this.o.trip?.activity,
+        season: this.o.trip?.season,
+      });
     });
     if (!there) return;
     const { control } = SKINS[skin];
-    this.ask([heading(STOPS[kind]), button(control, () => {
-      this.panel.hidden = true;
-      this.control();
-    }, { class: 'red big' })], true);
+    const partner = this.o.trip?.activity === 'team';
+    if (partner) radio('Your turn! Pass it to your partner.');
+    this.ask(
+      [
+        heading(STOPS[kind]),
+        ...(partner ? [h('p', {}, '🤝 Your turn!')] : []),
+        button(
+          control,
+          () => {
+            this.panel.hidden = true;
+            this.control();
+          },
+          { class: 'red big' },
+        ),
+      ],
+      true,
+    );
   }
 
   /** Lets the child walk the crew member. */
   private control(): void {
+    void keepAwake(true);
     this.arrival!.active = true;
     this.o.ui.classList.add('at-stop');
     this.hud.hidden = false;
@@ -292,14 +435,27 @@ export class Play {
     }
     const { job } = arrival;
     const step = current(job);
-    set(this.lives, `Level ${this.o.level}`);
+    this.goal.removeAttribute('aria-label');
+    set(this.lives, this.o.trip?.activity === 'practice' ? 'Practice' : `Level ${this.o.level}`);
     if (!step) {
       arrival.active = false;
       void this.jobDone();
       return;
     }
+    if (arrival.extra.waiting(job)) {
+      if (this.taskWord !== 'extra ' + job.index) {
+        this.soon = null;
+        this.taskWord = 'extra ' + job.index;
+        const bonus = arrival.extra.choices(job);
+        set(this.goal, bonus.title);
+        this.task.replaceChildren(bonus.group);
+        this.task.hidden = false;
+        this.say('');
+      }
+      return;
+    }
     const near = arrival.isNear();
-    const key = `${job.index} ${job.mode} ${near}`;
+    const key = `${job.index} ${job.mode} ${near} ${job.count}`;
     this.idle = job.moving || job.aim ? 0 : this.idle + elapsed;
     if (key !== this.taskWord) {
       const fresh = !this.taskWord.startsWith(`${job.index} `);
@@ -315,10 +471,76 @@ export class Play {
         if (answer) this.talk(answer);
       };
       if (job.mode === 'watch' && step.after) this.talk(step.after);
+      this.quick = false;
+      const sort = job.hard && (step.id === 'bags' || step.id === 'load');
       this.task.replaceChildren(...(near ? [button(step.word, act, { class: 'red big act', quiet: true })] : []));
+      if (near && sort) {
+        const goal = bagTag(job);
+        set(this.goal, '🧳 ' + goal + ' → ?');
+        this.task.replaceChildren(
+          h(
+            'div',
+            { class: 'sort' },
+            ...tags.map((tag) =>
+              action(
+                tag,
+                () => {
+                  if (tag === goal) act();
+                  else {
+                    sounds.bump();
+                    radio('Match the shape');
+                  }
+                },
+                'act',
+              ),
+            ),
+          ),
+        );
+      }
+      if (job.mode === 'watch') {
+        this.task.replaceChildren(
+          h(
+            'div',
+            { class: 'watch' },
+            action(
+              'Fast forward',
+              () => {
+                this.quick = true;
+                this.task.hidden = true;
+              },
+              'chip',
+              '»',
+            ),
+            ...(job.kind === 'rescue'
+              ? [
+                  action('Bucket view', () => {
+                    arrival.bucketView = !arrival.bucketView;
+                  }),
+                ]
+              : []),
+          ),
+        );
+      }
       if (job.mode === 'spray') this.say('Touch the fire!');
-      else this.say(near || job.mode !== 'walk' ? '' : this.o.settings.walk === 'thumb' ? 'Slide your thumb to walk.' : 'Tap where to go.');
-      this.task.hidden = !near;
+      else
+        this.say(
+          near || job.mode !== 'walk' ? '' : this.o.settings.walk === 'thumb' ? 'Slide your thumb to walk.' : 'Tap where to go.',
+        );
+      this.task.hidden = !near && job.mode !== 'watch';
+      if (!near && job.mode === 'walk' && !step.aboard) {
+        this.task.hidden = false;
+        this.task.replaceChildren(
+          action(
+            'Walk here',
+            () => {
+              job.to = { ...step.at };
+            },
+            'chip',
+            '👣',
+          ),
+        );
+        this.say('');
+      }
     }
     if (this.idle > REMIND_SECONDS && job.mode !== 'watch') {
       this.idle = 0;
@@ -330,9 +552,14 @@ export class Play {
     this.task.hidden = true;
     this.hud.hidden = true;
     this.say('');
+    void keepAwake(false);
     sounds.win();
     this.soon = null;
-    this.talk(this.arrival!.job.thanks);
+    const { job } = this.arrival!;
+    this.score.fires += job.fires.length;
+    this.score.people += rescueCount(job);
+    if (job.kind === 'airport') this.score.flights++;
+    this.talk(job.thanks);
     const mine = this.run;
     await new Promise((done) => setTimeout(done, THANKS_MS));
     if (mine !== this.run) return;
@@ -341,38 +568,63 @@ export class Play {
       this.win();
       return;
     }
-    this.ask([heading('Good job!'), button('Go!', async () => {
-      this.panel.hidden = true;
-      const back = await this.behindCurtain(() => {
-        this.arrival?.close();
-        this.arrival = null;
-        this.o.ui.classList.remove('at-stop');
-        this.goal.classList.remove('says');
-        this.bubble.hidden = this.ring.hidden = true;
-        this.line = null;
-      });
-      if (back) void this.go();
-    }, { class: 'red big' })], true);
+    this.ask(
+      [
+        heading('Good job!'),
+        button(
+          'Go!',
+          async () => {
+            this.panel.hidden = true;
+            const back = await this.behindCurtain(() => {
+              this.arrival?.close();
+              this.arrival = null;
+              this.o.ui.classList.remove('at-stop');
+              this.goal.classList.remove('says');
+              this.bubble.hidden = this.ring.hidden = true;
+              this.line = null;
+            });
+            if (back) void this.go();
+          },
+          { class: 'red big' },
+        ),
+      ],
+      true,
+    );
   }
 
   private win(): void {
     sounds.win();
-    this.o.won();
+    this.o.won({ ...this.score, photo: this.memories.photo, clean: !this.drive.hits, night: this.drive.level.weather === 'night' });
     const shown = this.o.settings.timer ? `You did it! ${Math.round(this.drive.time)} seconds` : 'You did it!';
-    const next = this.o.level < LEVELS ? [button('Next', this.o.next, { class: 'red big' })] : [];
-    this.ask([heading('You did it!', shown), ...next, this.homeButton()]);
+    const next = !this.o.trip && this.o.level < LEVELS ? [button('Next', this.o.next, { class: 'red big' })] : [];
+    const award =
+      this.o.level === 10 && !this.o.trip ? '🎓 Go Crew graduate!' : this.drive.hits ? '🏅 Mission complete!' : '🏆 No hits!';
+    this.ask([
+      heading('You did it!', shown),
+      h('p', { class: 'medal' }, award),
+      ...next,
+      ...(this.memories.photo ? [action('Replay', () => this.memories.show(this.o.ui), 'chip', '▶')] : []),
+      this.homeButton(),
+    ]);
     void speak('You did it!');
   }
 
   private lose(): void {
     this.stop();
     const { miss } = SKINS[this.o.skin];
-    const again = button('Try again', () => {
-      this.view.dispose();
-      this.drive = this.fresh();
-      this.view = new DriveView(this.o.skin, this.o.level, this.drive.level.weather);
-      void this.go();
-    }, { class: 'red big' });
+    const again = button(
+      'Try again',
+      () => {
+        this.view.dispose();
+        this.deck.hidden = true;
+        this.score = { people: 0, flights: 0, fires: 0 };
+        this.memories = new Highlights();
+        this.drive = this.fresh();
+        this.view = new DriveView(this.o.skin, this.o.level, this.drive.level.weather, false, this.o.trip);
+        void this.go();
+      },
+      { class: 'red big' },
+    );
     this.ask([heading('Crash!'), button(miss, () => {}, { class: 'words' }), again, this.homeButton()]);
     void speak('Crash!');
   }
@@ -393,6 +645,7 @@ export class Play {
     if (this.arrival) this.arrival.active = false;
     this.task.hidden = true;
     this.driving = false;
+    this.controls.hidden = true;
     this.o.steering.releaseAll();
     void keepAwake(false);
   }

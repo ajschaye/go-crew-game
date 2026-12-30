@@ -1,6 +1,9 @@
 import './style.css';
+import { base, type Expedition } from './base.ts';
+import { Outing } from './expedition.ts';
+import { profile, kit, blank, prefs, calm, type Trip } from './crew.ts';
 import { NeutralToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
-import { loadDrive, loadHeroes } from './assets.ts';
+import { loadDrive, loadHeroes, loadPeople } from './assets.ts';
 import { loadVoice, setMusic, setSound } from './audio.ts';
 import { screenAngle, Steering } from './input/steering.ts';
 import { FEEL } from './input/tilt.ts';
@@ -28,13 +31,15 @@ renderer.shadowMap.type = PCFShadowMap;
 const save = load();
 const steering = new Steering(canvas);
 const showroom = new Showroom();
-let play: Play | Little | null = null;
+let play: Play | Little | Outing | null = null;
 /** For the browser tests, which run on machines without a graphics chip. The game runs at full speed but is hardly drawn. */
 const coarse = query.has('coarse');
 const catchUp = coarse ? 1 : 0.05;
 
 function applySettings(): void {
   steering.feel = save.settings.feel;
+  steering.touchOnly = prefs.touch;
+  document.documentElement.classList.toggle('calm', calm());
   setMusic(save.settings.music);
   setSound(save.settings.sound);
 }
@@ -49,53 +54,116 @@ function show(screen: HTMLElement, only: SkinId | null = null): void {
 }
 
 function who(): void {
-  show(whoScreen(save, {
-    play: (slot) => pick(save.players[slot]!),
-    choose: (slot) => show(pictureScreen(save.players[slot ? 0 : 1]?.picture, {
-      chosen(player) {
-        save.players[slot] = player;
-        store(save);
-        pick(player);
-      },
-      back: who,
-    })),
-    little: () => show(pickScreen(null, { pick: (skin) => void startLittle(skin), back: who })),
-    grownUps: () => show(grownUpScreen(save, {
-      changed() {
-        store(save);
-        applySettings();
-      },
-      setup,
-      back: who,
-    })),
-  }));
+  kit.wear = blank();
+  applySettings();
+  show(
+    whoScreen(save, {
+      play: (slot) => pick(save.players[slot]!),
+      choose: (slot) =>
+        show(
+          pictureScreen(save.players[slot ? 0 : 1]?.picture, {
+            chosen(player) {
+              save.players[slot] = player;
+              store(save);
+              pick(player);
+            },
+            back: who,
+          }),
+        ),
+      little: () => show(pickScreen(null, { pick: (skin) => void startLittle(skin), back: who })),
+      grownUps: () =>
+        show(
+          grownUpScreen(save, {
+            changed() {
+              store(save);
+              applySettings();
+            },
+            setup,
+            back: who,
+          }),
+        ),
+    }),
+  );
 }
 
 function setup(): void {
-  show(setupScreen(() => {
-    save.settings.seenSetup = true;
-    store(save);
-    who();
-  }));
+  show(
+    setupScreen(() => {
+      save.settings.seenSetup = true;
+      store(save);
+      who();
+    }),
+  );
 }
 
-const pick = (player: Player): void => show(pickScreen(player, { pick: (skin) => levels(player, skin), back: who }));
+function pick(player: Player) {
+  kit.wear = profile(player);
+  show(pickScreen(player, { pick: (skin) => levels(player, skin), back: who, base: () => club(player) }));
+}
+
+function club(player: Player) {
+  show(
+    base(player, {
+      back: () => pick(player),
+      changed: () => store(save),
+      trip: (spec) => void start(player, spec.skin, spec.level, spec),
+      explore: (where) => void explore(player, where),
+    }),
+  );
+}
+
+async function explore(player: Player, where: Expedition) {
+  if (where === 'boat' || where === 'helicopter') void steering.start();
+  show(loadingScreen());
+  const mine = asked;
+  await keepTrying(() => Promise.all([loadDrive(), loadPeople()]), mine);
+  if (mine !== asked) return;
+  steering.feel = profile(player).feel ?? save.settings.feel;
+  play = new Outing({
+    where,
+    steering,
+    ui,
+    canvas,
+    home: () => club(player),
+    rescued() {
+      const track = profile(player);
+      track[where === 'boat' ? 'sea' : 'air']++;
+      track.people++;
+      store(save);
+    },
+  });
+}
 
 const levels = (player: Player, skin: SkinId): void =>
   show(levelScreen(player, skin, { play: (level) => void start(player, skin, level), back: () => pick(player) }), skin);
 
 /** Tries again until the internet is back. */
-async function keepTrying(get: () => Promise<unknown>): Promise<void> {
+async function keepTrying(get: () => Promise<unknown>, mine?: number): Promise<void> {
   for (;;) {
     try {
       await get();
       return;
     } catch {
+      if (mine !== undefined) {
+        if (mine !== asked) return;
+        showRetry();
+      }
       await new Promise((done) => setTimeout(done, 2000));
     }
   }
 }
 
+function showRetry() {
+  const panel = ui.querySelector('.panel');
+  if (!panel || panel.querySelector('button')) return;
+  const message = document.createElement('p');
+  message.textContent = 'Check your connection. Trying again…';
+  const exit = document.createElement('button');
+  exit.className = 'plain';
+  exit.textContent = 'Home';
+  exit.onclick = who;
+  panel.append(message, exit);
+}
 let ready = false;
 /** The last level that was asked for, so that an earlier one still loading does not start. */
 let asked = 0;
@@ -105,30 +173,51 @@ async function fetched(skin: SkinId): Promise<boolean> {
   if (!ready) {
     show(loadingScreen(), skin);
     asked = mine;
-    await keepTrying(loadDrive);
+    await keepTrying(loadDrive, mine);
+    if (mine !== asked) return false;
     ready = true;
   }
   return mine === asked;
 }
 
 async function startLittle(skin: SkinId): Promise<void> {
+  steering.feel = save.settings.feel;
+  void steering.start();
   if (!(await fetched(skin))) return;
   play?.close();
   play = new Little({ skin, steering, ui, canvas, catchUp, home: who });
   void play.go();
 }
 
-async function start(player: Player, skin: SkinId, level: number): Promise<void> {
+async function start(player: Player, skin: SkinId, level: number, trip?: Trip): Promise<void> {
+  steering.feel = profile(player).feel ?? save.settings.feel;
+  if (trip?.activity !== 'practice') void steering.start();
   if (!(await fetched(skin))) return;
   play?.close();
   play = new Play({
-    skin, level, mode: player.mode, steering, ui, canvas, catchUp, settings: save.settings,
-    won() {
-      finish(player, skin, level);
+    skin,
+    level,
+    mode: player.mode,
+    steering,
+    ui,
+    canvas,
+    catchUp,
+    settings: save.settings,
+    trip,
+    won(result) {
+      if (!trip) finish(player, skin, level);
+      const log = profile(player);
+      log.missions++;
+      log.flights += result.flights;
+      log.people += result.people;
+      log.fires += result.fires;
+      if (result.clean) log.clean++;
+      if (result.night) log.night++;
+      if (result.photo) log.photos = [result.photo, ...log.photos].slice(0, 6);
       store(save);
     },
     next: () => void start(player, skin, level + 1),
-    home: () => levels(player, skin),
+    home: () => (trip ? club(player) : levels(player, skin)),
   });
   void play.go();
 }
@@ -156,7 +245,8 @@ addEventListener('click', loadVoice, { once: true, capture: true });
 if (save.settings.seenSetup) who();
 else setup();
 
-const still = matchMedia('(prefers-reduced-motion: reduce)');
+let speedMode = false;
+let smooth = 0;
 let last = performance.now();
 let fps = 60;
 let sinceReadout = 1;
@@ -191,7 +281,25 @@ requestAnimationFrame(function frame(now) {
   last = now;
   const aspect = innerWidth / innerHeight;
   // A new size empties the picture, so this comes before drawing. After it, the screen would flash blank.
-  if (slow > 1.5) {
+  if (!coarse && speedMode && prefs.quality !== 'Speed') {
+    renderer.shadowMap.enabled = true;
+    sharpness = Math.min(1.4, devicePixelRatio);
+    renderer.setPixelRatio(sharpness);
+    speedMode = false;
+    slow = smooth = 0;
+  }
+  if (!coarse && prefs.quality === 'Speed' && !speedMode) {
+    speedMode = true;
+    renderer.shadowMap.enabled = false;
+    sharpness = 0.8;
+    renderer.setPixelRatio(0.8);
+  }
+  if (!coarse && prefs.quality !== 'Speed' && smooth > 8 && sharpness < Math.min(2, devicePixelRatio)) {
+    sharpness = Math.min(2, devicePixelRatio, sharpness + 0.2);
+    renderer.setPixelRatio(sharpness);
+    smooth = 0;
+  }
+  if (!coarse && slow > 1.5 && prefs.quality !== 'Speed') {
     slow = 0;
     lower();
   }
@@ -199,11 +307,12 @@ requestAnimationFrame(function frame(now) {
     play.frame(renderer, now / 1000, elapsed, aspect);
     canvas.dataset.x = play.drive.x.toFixed(2);
   } else {
-    showroom.draw(renderer, still.matches ? 0 : now / 1000, aspect);
+    if (!ui.querySelector('.launch,.setup,.base,.pictures,.grown-ups')) showroom.draw(renderer, calm() ? 0 : now / 1000, aspect);
   }
   fps += (1 / elapsed - fps) * 0.05;
   // A smooth picture matters more than a sharp one, so give up some sharpness on a device that cannot keep up.
-  slow = play && fps < 45 ? slow + elapsed : 0;
+  smooth = play && fps > 56 ? smooth + elapsed : 0;
+  slow = play && fps < (prefs.quality === 'Detail' ? 31 : 45) ? slow + elapsed : 0;
   sinceReadout += elapsed;
   if (debug && sinceReadout > 0.2) {
     sinceReadout = 0;
@@ -214,3 +323,17 @@ requestAnimationFrame(function frame(now) {
   }
   requestAnimationFrame(frame);
 });
+
+if (import.meta.env.PROD && !coarse && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then(async () => {
+        await navigator.serviceWorker.ready;
+        document.documentElement.dataset.offline = 'ready';
+      })
+      .catch(() => {
+        document.documentElement.dataset.offline = 'unavailable';
+      });
+  });
+}

@@ -75,8 +75,7 @@ describe.each(COURSES)('%s, %s, level %i', (skin, mode, level) => {
     expect(d.hits).toBe(0);
   });
 
-  // In gentle flying a straight line may get through by luck, and that is fine.
-  it.skipIf(skin === 'plane' && mode === 'easy')('has enough in the way that driving straight on hits something', () => {
+  it('has enough in the way that driving straight on hits something', () => {
     const d = start();
     while (d.time < 60 && d.phase === 'moving') step(d, place(0), DT);
     expect(d.hits).toBeGreaterThan(0);

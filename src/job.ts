@@ -155,7 +155,7 @@ export function stepJob(job: Job, dt: number, push: Spot | null = null): StepId 
   if (job.mode === 'spray') {
     const { aim } = job;
     for (const fire of job.fires) {
-      const wet = aim && Math.hypot(fire.x - aim.x, fire.y + 0.8 - aim.y) < HOSE_REACH;
+      const wet = aim && Math.hypot(fire.x - aim.x, fire.y + 0.8 - aim.y) < HOSE_REACH+(job.hard?0:.18);
       if (wet) fire.life = Math.max(0, fire.life - dt / SOAK);
       else if (job.hard && fire.life > 0) fire.life = Math.min(1, fire.life + REGROW * dt);
     }

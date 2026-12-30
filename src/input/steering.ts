@@ -11,6 +11,7 @@ export type Mode = 'tilt' | 'touch';
 /** Reads steering from tilt, or from holding a side of the screen when tilt is not available. */
 export class Steering {
   /** Becomes `tilt` at the first sensor reading, however late that comes. */
+  touchOnly = false;
   mode: Mode = 'touch';
   feel: Feel = 'medium';
   beta = 0;
@@ -44,12 +45,23 @@ export class Steering {
   }
 
   /** Call this straight from a tap: iOS refuses to ask for permission at any other time. */
-  async start(): Promise<void> {
-    if (this.tilting() || !(await this.allowed())) return;
-    if (!this.listening) {
-      addEventListener('deviceorientation', this.read);
-      this.listening = true;
+  private pending?: Promise<void>;
+  private denied = false;
+  start(): Promise<void> {
+    return (this.pending ??= this.connect().finally(() => (this.pending = undefined)));
+  }
+  private async connect(): Promise<void> {
+    if (this.touchOnly) {
+      this.mode = 'touch';
+      return;
     }
+    if (this.tilting() || this.listening || this.denied) return;
+    if (!(await this.allowed())) {
+      this.denied = true;
+      return;
+    }
+    addEventListener('deviceorientation', this.read);
+    this.listening = true;
     const end = performance.now() + SENSOR_WAIT_MS;
     while (!this.tilting() && performance.now() < end) await sleep(50);
   }
@@ -59,9 +71,11 @@ export class Steering {
    * flat to tell which way round it is.
    */
   async centreOver(ms: number): Promise<boolean> {
-    this.samples = [];
+    const batch: Down[] = [];
+    this.samples = batch;
     await sleep(ms);
-    const seen = this.samples.length ? this.samples : [this.down];
+    if (this.samples !== batch) return true;
+    const seen = batch.length ? batch : [this.down];
     this.samples = null;
     return this.setStraight(seen);
   }
@@ -112,7 +126,7 @@ export class Steering {
 
   private read = (e: DeviceOrientationEvent) => {
     // A computer without a sensor sends one event with no angles.
-    if (e.beta === null || e.gamma === null) return;
+    if (this.touchOnly || e.beta === null || e.gamma === null) return;
     this.beta = e.beta;
     this.gamma = e.gamma;
     this.down = downFrom(e.beta, e.gamma);

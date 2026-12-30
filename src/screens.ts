@@ -1,3 +1,5 @@
+import { action, advanced } from './controls.ts';
+import { routes, stamps } from './crew.ts';
 import { button, h, heading } from './dom.ts';
 import type { Feel } from './input/tilt.ts';
 import type { Phrase } from './phrases.ts';
@@ -29,33 +31,85 @@ export function holdButton(words: string, act: () => void): HTMLButtonElement {
   return el;
 }
 
-export function whoScreen(save: Save, go: { play: (slot: 0 | 1) => void; choose: (slot: 0 | 1) => void; little: () => void; grownUps: () => void }) {
+export function whoScreen(
+  save: Save,
+  go: { play: (slot: 0 | 1) => void; choose: (slot: 0 | 1) => void; little: () => void; grownUps: () => void },
+) {
   const slot = (n: 0 | 1) => {
     const player = save.players[n];
     return player
-      ? button(player.picture, () => go.play(n), { class: 'card', label: `Player ${n + 1}, ${player.picture}` }, picture(player.picture))
-      : button('New', () => go.choose(n), { class: 'card empty', label: `Player ${n + 1}, new` }, h('span', { class: 'picture' }, '+'), 'New');
+      ? button(
+          player.picture,
+          () => go.play(n),
+          { class: 'card', label: `Player ${n + 1}, ${player.picture}` },
+          picture(player.picture),
+        )
+      : button(
+          'New',
+          () => go.choose(n),
+          { class: 'card empty', label: `Player ${n + 1}, new` },
+          h('span', { class: 'picture' }, '+'),
+          'New',
+        );
   };
-  return h('div', { class: 'panel' },
-    h('p', { class: 'logo' }, 'Go Crew!'), heading('Who is playing?'),
-    h('div', { class: 'cards' }, slot(0), slot(1),
-      button('Little kids', go.little, { class: 'card little', label: 'Little kids' }, h('span', { class: 'picture' }, '🎈'), 'Little kids')),
-    holdButton('Grown-ups: hold', go.grownUps));
+  return h(
+    'div',
+    { class: 'launch' },
+    h('p', { class: 'logo' }, h('i', {}, 'GO'), ' CREW!'),
+    h(
+      'div',
+      { class: 'dock' },
+      heading('Who is playing?'),
+      h(
+        'div',
+        { class: 'cards' },
+        slot(0),
+        slot(1),
+        button(
+          'Little kids',
+          go.little,
+          { class: 'card little', label: 'Little kids' },
+          h('span', { class: 'picture' }, '🎈'),
+          'Little kids',
+        ),
+      ),
+    ),
+    holdButton('Grown-ups: hold', go.grownUps),
+  );
 }
 
 export function pictureScreen(taken: Picture | undefined, go: { chosen: (player: Player) => void; back: () => void }) {
   const names = Object.keys(PICTURES) as Picture[];
-  return h('div', { class: 'panel' }, back(go.back), heading('Pick a picture'),
-    h('div', { class: 'pictures' }, ...names.map((name) =>
-      button(name, () => go.chosen(newPlayer(name)), { class: 'card', label: name, disabled: name === taken }, picture(name)))));
+  return h(
+    'div',
+    { class: 'panel' },
+    back(go.back),
+    heading('Pick a picture'),
+    h(
+      'div',
+      { class: 'pictures' },
+      ...names.map((name) =>
+        button(name, () => go.chosen(newPlayer(name)), { class: 'card', label: name, disabled: name === taken }, picture(name)),
+      ),
+    ),
+  );
 }
 
 /** `player` is null for the smallest children, who have no levels to save. */
-export function pickScreen(player: Player | null, go: { pick: (skin: SkinId) => void; back: () => void }) {
-  return h('div', { class: 'pick' },
+export function pickScreen(player: Player | null, go: { pick: (skin: SkinId) => void; back: () => void; base?: () => void }) {
+  return h(
+    'div',
+    { class: 'pick' },
     h('header', {}, back(go.back), heading('Pick one'), player ? picture(player.picture) : h('span', { class: 'picture' }, '🎈')),
-    h('div', { class: 'halves' }, ...SKIN_IDS.map((id) =>
-      button(SKINS[id].name, () => go.pick(id), { class: 'half' }, h('span', { class: 'sign' }, SKINS[id].name)))));
+    h(
+      'div',
+      { class: 'halves' },
+      ...SKIN_IDS.map((id) =>
+        button(SKINS[id].name, () => go.pick(id), { class: 'half' }, h('span', { class: 'sign' }, SKINS[id].name)),
+      ),
+    ),
+    ...(go.base ? [action('Crew Base', go.base, 'base-link', '★')] : []),
+  );
 }
 
 export function levelScreen(player: Player, skin: SkinId, go: { play: (level: number) => void; back: () => void }) {
@@ -64,12 +118,32 @@ export function levelScreen(player: Player, skin: SkinId, go: { play: (level: nu
     const open = isOpen(player, skin, level);
     const done = level <= doneBy(player)[skin];
     const state = done ? 'done' : open ? 'open' : 'locked';
-    return button(open ? (`Level ${level}` as Phrase) : 'Locked', () => open && go.play(level),
-      { class: `level ${state}`, label: `Level ${level}, ${state}` }, String(level), h('small', {}, done ? '⭐' : open ? 'Go' : '🔒'));
+    return button(
+      open ? (`Level ${level}` as Phrase) : 'Locked',
+      () => open && go.play(level),
+      { class: `level ${state}`, label: `Level ${level}, ${state}` },
+      h('b', {}, stamps[skin][n]! + ' ' + level),
+      h('small', {}, routes[skin][n]!),
+      h('i', {}, done ? '★' : open ? '▶' : '🔒'),
+    );
   });
-  return h('div', { class: 'levels' },
-    h('header', {}, back(go.back), heading(SKINS[skin].name, player.mode === 'hard' ? `${SKINS[skin].name} 🔥 Hard` : SKINS[skin].name), picture(player.picture)),
-    h('div', { class: 'tiles' }, ...tiles));
+  return h(
+    'div',
+    { class: 'levels' },
+    h(
+      'header',
+      {},
+      back(go.back),
+      heading(SKINS[skin].name, player.mode === 'hard' ? `${SKINS[skin].name} 🔥 Hard` : SKINS[skin].name),
+      picture(player.picture),
+    ),
+    h(
+      'div',
+      { class: 'chart' },
+      action('Continue', () => go.play(Math.min(LEVELS, doneBy(player)[skin] + 1)), 'red resume', '▶'),
+      h('div', { class: 'tiles' }, ...tiles),
+    ),
+  );
 }
 
 /** For a parent, before the first game. Tilting would flip the screen without the lock. */
@@ -79,11 +153,28 @@ export function setupScreen(done: () => void) {
   ok.addEventListener('click', done);
   const item = (sign: string, title: string, ...words: string[]) =>
     h('li', {}, h('span', { class: 'picture' }, sign), h('div', {}, h('b', {}, title), ...words.map((w) => h('p', {}, w))));
-  return h('div', { class: 'panel setup' }, h('h1', {}, 'For grown-ups: two things first'),
-    h('ol', {},
-      item('🔒', 'Lock the rotation', 'Hold the device sideways. Swipe down from the top right corner. Tap the lock with the arrow around it.', 'Children steer by tilting, and without the lock the screen flips over.'),
-      item('📲', 'Put Go Crew! on the home screen', 'In Safari, tap Share, then Add to Home Screen. It then opens full screen, like an app.', 'Do this before they play. Levels finished in Safari do not move over.')),
-    ok);
+  return h(
+    'div',
+    { class: 'panel setup' },
+    h('h1', {}, 'For grown-ups: two things first'),
+    h(
+      'ol',
+      {},
+      item(
+        '🔒',
+        'Lock the rotation',
+        'Hold the device sideways. Swipe down from the top right corner. Tap the lock with the arrow around it.',
+        'Children steer by tilting, and without the lock the screen flips over.',
+      ),
+      item(
+        '📲',
+        'Put Go Crew! on the home screen',
+        'In Safari, tap Share, then Add to Home Screen. It then opens full screen, like an app.',
+        'Do this before they play. Levels finished in Safari do not move over.',
+      ),
+    ),
+    ok,
+  );
 }
 
 /** One row of choices. It keeps the setting and marks the chosen button. */
@@ -104,16 +195,30 @@ function choice<T>(name: string, options: [string, T][], now: T, set: (value: T)
 
 export function grownUpScreen(save: Save, go: { changed: () => void; setup: () => void; back: () => void }) {
   const s = save.settings;
-  const set = <K extends keyof typeof s>(key: K) => (value: (typeof s)[K]) => {
-    s[key] = value;
-    go.changed();
-  };
+  const set =
+    <K extends keyof typeof s>(key: K) =>
+    (value: (typeof s)[K]) => {
+      s[key] = value;
+      go.changed();
+    };
   const modes = ([0, 1] as const).flatMap((n) => {
     const player = save.players[n];
-    return player ? [choice<Mode>(`Levels for player ${n + 1} ${PICTURES[player.picture]}`, [['Easy', 'easy'], ['Hard', 'hard']], player.mode, (mode) => {
-      player.mode = mode;
-      go.changed();
-    })] : [];
+    return player
+      ? [
+          choice<Mode>(
+            `Levels for player ${n + 1} ${PICTURES[player.picture]}`,
+            [
+              ['Easy', 'easy'],
+              ['Hard', 'hard'],
+            ],
+            player.mode,
+            (mode) => {
+              player.mode = mode;
+              go.changed();
+            },
+          ),
+        ]
+      : [];
   });
   const setup = h('button', { class: 'plain' }, 'Set up this device');
   setup.type = 'button';
@@ -137,16 +242,80 @@ export function grownUpScreen(save: Save, go: { changed: () => void; setup: () =
     });
     return [el];
   });
-  return h('div', { class: 'panel grown-ups' }, back(go.back), h('h1', {}, 'Grown-ups'),
+  const more = action('More settings', () => {
+    const parent = more.closest('.panel')!;
+    const original = Array.from(parent.children);
+    parent.replaceChildren(
+      back(() => parent.replaceChildren(...original)),
+      h('h1', {}, 'Options'),
+      advanced(save, go.changed),
+    );
+  });
+  return h(
+    'div',
+    { class: 'panel grown-ups' },
+    back(go.back),
+    h('h1', {}, 'Grown-ups'),
     ...modes,
-    choice<Feel>('Steering', [['Gentle', 'gentle'], ['Medium', 'medium'], ['Quick', 'quick']], s.feel, set('feel')),
-    choice<Hits>('Restart after', [['1 hit', 1], ['3 hits', 3], ['Never', 0]], s.hits, set('hits')),
-    choice('Timer', [['Off', false], ['On', true]], s.timer, set('timer')),
-    choice('Sound', [['Off', false], ['On', true]], s.sound, set('sound')),
-    choice('Music', [['Off', false], ['On', true]], s.music, set('music')),
-    choice<Walk>('Walking', [['Tap', 'tap'], ['Thumb', 'thumb']], s.walk, set('walk')),
+    choice<Feel>(
+      'Steering',
+      [
+        ['Gentle', 'gentle'],
+        ['Medium', 'medium'],
+        ['Quick', 'quick'],
+      ],
+      s.feel,
+      set('feel'),
+    ),
+    choice<Hits>(
+      'Restart after',
+      [
+        ['1 hit', 1],
+        ['3 hits', 3],
+        ['Never', 0],
+      ],
+      s.hits,
+      set('hits'),
+    ),
+    choice(
+      'Timer',
+      [
+        ['Off', false],
+        ['On', true],
+      ],
+      s.timer,
+      set('timer'),
+    ),
+    choice(
+      'Sound',
+      [
+        ['Off', false],
+        ['On', true],
+      ],
+      s.sound,
+      set('sound'),
+    ),
+    choice(
+      'Music',
+      [
+        ['Off', false],
+        ['On', true],
+      ],
+      s.music,
+      set('music'),
+    ),
+    choice<Walk>(
+      'Walking',
+      [
+        ['Tap', 'tap'],
+        ['Thumb', 'thumb'],
+      ],
+      s.walk,
+      set('walk'),
+    ),
     h('p', { class: 'tip' }, 'Hard has its own 10 levels to finish. A child who goes back to Easy finds everything as it was.'),
-    h('div', { class: 'erase' }, setup, ...erase));
+    h('div', { class: 'erase' }, setup, more, ...erase),
+  );
 }
 
 export const loadingScreen = (): HTMLElement => h('div', { class: 'panel small low' }, heading('Get ready!'));

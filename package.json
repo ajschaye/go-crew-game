@@ -11,7 +11,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "vite build",
+    "build": "vite build && node scripts/offline.mjs",
     "preview": "vite preview",
     "e2e": "playwright test"
   },

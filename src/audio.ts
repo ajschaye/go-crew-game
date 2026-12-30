@@ -1,3 +1,4 @@
+import { prefs } from './crew.ts';
 /** The recorded voices, the music, and sounds made in code. */
 import { clipName, type Phrase, PHRASES } from './phrases.ts';
 
@@ -40,6 +41,7 @@ export function loadVoice(): void {
 export function setSound(value: boolean): void {
   on = value;
   if (on) return;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
   speaking?.stop();
   quiet();
 }
@@ -58,12 +60,13 @@ document.addEventListener('visibilitychange', () => {
 export async function speak(phrase: Phrase): Promise<number> {
   if (!on) return 0;
   const ctx = ready();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
   latest = phrase;
   const sound = await clip(phrase);
   if (!sound || !on || latest !== phrase) return 0;
   speaking?.stop();
   speaking = new AudioBufferSourceNode(ctx, { buffer: sound });
-  speaking.connect(ctx.destination);
+  speaking.connect(new GainNode(ctx, { gain: prefs.voice })).connect(ctx.destination);
   speaking.start();
   // Everything else steps back while somebody talks.
   const { gain } = bed(ctx);
@@ -106,19 +109,21 @@ function music(wanted: Tune | null): void {
     playing = null;
   }
   if (!tune) return;
-  const mine: Track = { tune, volume: new GainNode(ctx, { gain: MUSIC_LOUD }) };
+  const mine: Track = { tune, volume: new GainNode(ctx, { gain: MUSIC_LOUD * prefs.music }) };
   mine.volume.connect(bed(ctx));
   playing = mine;
-  void fetch(`/music/${tune}.mp3`).then(async (r) => {
-    const buffer = await ctx.decodeAudioData(await r.arrayBuffer());
-    if (playing !== mine) return;
-    mine.source = new AudioBufferSourceNode(ctx, { buffer, loop: true, loopStart: LOOP_EDGE, loopEnd: LOOP_EDGE + LOOPS[tune] });
-    mine.source.connect(mine.volume);
-    mine.source.start(0, LOOP_EDGE);
-  }).catch(() => {
-    // Without a connection there is no music. The next scene tries again.
-    if (playing === mine) playing = null;
-  });
+  void fetch(`/music/${tune}.mp3`)
+    .then(async (r) => {
+      const buffer = await ctx.decodeAudioData(await r.arrayBuffer());
+      if (playing !== mine) return;
+      mine.source = new AudioBufferSourceNode(ctx, { buffer, loop: true, loopStart: LOOP_EDGE, loopEnd: LOOP_EDGE + LOOPS[tune] });
+      mine.source.connect(mine.volume);
+      mine.source.start(0, LOOP_EDGE);
+    })
+    .catch(() => {
+      // Without a connection there is no music. The next scene tries again.
+      if (playing === mine) playing = null;
+    });
 }
 
 type Motor = { volume: GainNode; set: (level: number, seconds: number) => void };
@@ -138,7 +143,31 @@ function voice(ctx: AudioContext, type: OscillatorType): OscillatorNode {
   return tone;
 }
 
-const MAKERS: Record<'truck' | 'plane' | 'siren', (ctx: AudioContext, out: GainNode) => Motor['set']> = {
+type Engine = 'truck' | 'plane' | 'boat' | 'helicopter';
+const MAKERS: Record<Engine | 'siren', (ctx: AudioContext, out: GainNode) => Motor['set']> = {
+  helicopter(ctx, out) {
+    const blades = voice(ctx, 'sine'),
+      pitch = voice(ctx, 'triangle');
+    const chop = new GainNode(ctx, { gain: 0.4 });
+    blades.connect(new GainNode(ctx, { gain: 0.39 })).connect(chop.gain);
+    rush(ctx, new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 530 })).connect(chop);
+    pitch.connect(new GainNode(ctx, { gain: 0.12 })).connect(chop);
+    chop.connect(out);
+    return (level) => {
+      blades.frequency.setTargetAtTime(13 + level * 5, ctx.currentTime, 0.25);
+      pitch.frequency.setTargetAtTime(103 + level * 28, ctx.currentTime, 0.25);
+    };
+  },
+  boat(ctx, out) {
+    const prop = voice(ctx, 'triangle');
+    prop.connect(new GainNode(ctx, { gain: 0.25 })).connect(out);
+    const waves = rush(ctx, new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 680, Q: 0.39 }));
+    waves.connect(new GainNode(ctx, { gain: 0.42 })).connect(out);
+    return (level, t) => {
+      prop.frequency.setTargetAtTime(48 + level * 70 + Math.sin(t * 2), ctx.currentTime, 0.24);
+      waves.frequency.setTargetAtTime(430 + 1500 * level + 120 * Math.sin(t * 2), ctx.currentTime, 0.13);
+    };
+  },
   /** A big diesel. It changes gear as it speeds up. */
   truck(ctx, out) {
     const low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 420, Q: 0.8 });
@@ -153,7 +182,12 @@ const MAKERS: Record<'truck' | 'plane' | 'siren', (ctx: AudioContext, out: GainN
     return (level) => {
       const gears = level * 3.4;
       const pitch = 38 + 26 * (gears - Math.floor(gears) * 0.62);
-      for (const [tone, times] of [[one, 1], [two, 0.5], [knock, 0.33]] as const) tone.frequency.setTargetAtTime(pitch * times, ctx.currentTime, 0.12);
+      for (const [tone, times] of [
+        [one, 1],
+        [two, 0.5],
+        [knock, 0.33],
+      ] as const)
+        tone.frequency.setTargetAtTime(pitch * times, ctx.currentTime, 0.12);
     };
   },
   plane(ctx, out) {
@@ -194,19 +228,19 @@ function motor(name: keyof typeof MAKERS, loud: number, level: number, seconds: 
     found = { volume, set: MAKERS[name](ctx, volume) };
     motors.set(name, found);
   }
-  found.volume.gain.setTargetAtTime(loud, context!.currentTime, 0.12);
+  found.volume.gain.setTargetAtTime(name === 'siren' ? loud : loud * prefs.effects, context!.currentTime, 0.12);
   if (loud) found.set(level, seconds);
 }
 
 /** What is going on, so that it can be heard. Loudness and speed go from 0 to 1. */
-export type Ambience = { tune: Tune | null; siren?: number; engine?: { kind: 'truck' | 'plane'; speed: number; loud?: number } | null };
+export type Ambience = { tune: Tune | null; siren?: number; engine?: { kind: Engine; speed: number; loud?: number } | null };
 
 /** Call on every frame while a game is on the screen. */
 export function ambience(now: Ambience, seconds: number): void {
   if (!on) return;
   music(now.tune);
-  motor('siren', (now.siren ?? 0) * 0.07, 0, seconds);
-  for (const kind of ['truck', 'plane'] as const) {
+  motor('siren', (now.siren ?? 0) * 0.07 * prefs.siren, 0, seconds);
+  for (const kind of ['truck', 'plane', 'boat', 'helicopter'] as const) {
     const engine = now.engine?.kind === kind ? now.engine : null;
     motor(kind, engine ? (engine.loud ?? 1) * (0.1 + 0.1 * engine.speed) : 0, engine?.speed ?? 0, seconds);
   }
@@ -226,7 +260,7 @@ function note(pitch: number, start: number, length: number, shape: OscillatorTyp
   tone.frequency.setValueAtTime(pitch, from);
   tone.frequency.linearRampToValueAtTime(bendTo, from + length * 0.8);
   const volume = new GainNode(ctx, { gain: 0 });
-  volume.gain.setValueAtTime(loud, from);
+  volume.gain.setValueAtTime(Math.max(0.001, loud * prefs.effects), from);
   volume.gain.exponentialRampToValueAtTime(0.001, from + length);
   tone.connect(volume).connect(ctx.destination);
   tone.start(from);
@@ -251,13 +285,26 @@ function hiss(length: number, pitch: number, loud: number): void {
   const source = new AudioBufferSourceNode(ctx, { buffer: noiseBuffer(ctx) });
   const tone = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: pitch, Q: 0.6 });
   const volume = new GainNode(ctx, { gain: 0 });
-  volume.gain.linearRampToValueAtTime(loud, from + length * 0.3);
+  volume.gain.linearRampToValueAtTime(loud * prefs.effects, from + length * 0.3);
   volume.gain.linearRampToValueAtTime(0, from + length);
   source.connect(tone).connect(volume).connect(ctx.destination);
   source.start(from, Math.random() * 0.6, length);
 }
 
 export const sounds = {
+  brake: () => {
+    hiss(0.68, 1700, 0.15);
+    note(92, 0, 0.45, 'triangle', 0.11, 36);
+  },
+  gear: () => {
+    hiss(0.5, 320, 0.24);
+    note(165, 0, 0.58, 'sawtooth', 0.035, 88);
+  },
+  landing: () => {
+    hiss(1.2, 560, 0.25);
+    note(145, 0, 1.2, 'triangle', 0.15, 52);
+  },
+  rain: () => hiss(1.2, 4200, 0.025),
   tap: () => note(520, 0, 0.08, 'sine'),
   bump: () => note(120, 0, 0.35, 'square', 0.14, 50),
   tank: () => [660, 990].forEach((pitch, i) => note(pitch, i * 0.07, 0.22, 'triangle')),
@@ -271,3 +318,18 @@ export const sounds = {
   cut: () => note(170 + Math.random() * 40, 0, 0.2, 'sawtooth', 0.035, 120),
   chime: () => [784, 622].forEach((pitch, i) => note(pitch, i * 0.35, 0.8, 'sine', 0.1)),
 };
+
+/** Prefer installed voices for new, variable mission names. No microphone or online speech service. */
+export function radio(words: string) {
+  if (!on || !prefs.voice || !('speechSynthesis' in window)) return;
+  const voice = speechSynthesis.getVoices().find((v) => v.localService && v.lang.startsWith('en'));
+  if (!voice) return;
+  latest = undefined;
+  speaking?.stop();
+  speechSynthesis.cancel();
+  const line = new SpeechSynthesisUtterance(words);
+  line.voice = voice;
+  line.rate = 0.92;
+  line.volume = prefs.voice;
+  speechSynthesis.speak(line);
+}

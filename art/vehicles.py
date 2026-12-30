@@ -241,6 +241,14 @@ def truck():
     m.box(1.7, 0.05, 0.3, 0, -2.95, 2.76, "dark", 0.02)
     for i in range(7):
         m.box(0.22, 0.13, 0.26, -0.72 + i * 0.24, -2.95, 2.85, "lamp" if i == 3 else "red_light" if i % 2 == 0 else "blue_light", 0.03)
+    # Anti-slip tread and the folding mirrors' amber reflectors.
+    for i in range(24):
+        for j in range(4):
+            m.box(.043, .008, .014, (i - 11.5) * .06, -3.96 + j * .07, .853, "chrome", 0, turn=Matrix.Rotation((1 if j % 2 else -1)*.73,3,"Z"))
+    for s in (-1,1):
+        m.box(.1,.04,.01,s*1.3,-3.63,1.88,"amber",0)
+        m.box(.17,.06,.6,s*.67,-2.57,2.75,"chrome",.02)
+        m.box(.68,.08,.04,s*.51,-3.43,2.48,"chrome",.01)
     # Pump panel with gauges, valves and hose outlets.
     m.box(2.06, 1.5, 0.66, 0, -0.97, 1.42, "steel", 0.03)
     for s in (-1, 1):
@@ -291,7 +299,11 @@ def truck():
             m.loft(arch, "chrome")
     for y in wheels:
         for s in (-1, 1):
-            m.wheel(0.52, 0.36, s * 0.9, y, "chrome", 8)
+            pivot = f"tire_{s}_{y}"
+            m.wheel(0.52, 0.36, s * 0.9, y, "chrome", 8, pivot)
+            for n in range(36):
+                t = n * math.pi / 18
+                m.box(0.28, 0.022, 0.038, s * .9, y - .519 * math.sin(t), .52 + .519 * math.cos(t), "dark", 0, to=pivot, turn=Matrix.Rotation(t, 3, "X"))
     m.box(1.7, 0.3, 6.6, 0, -0.1, 0.62, "dark", 0.02)
     # Hose bed, then the ladder on its turntable.
     m.box(1.96, 0.06, 3.9, 0, 1.4, 2.2, "steel", 0.01)
@@ -573,7 +585,7 @@ def plane():
         tube([(0.12, 0.01), (0.2, 0.06), (0.32, 0.1)], "steel")
         for i in range(18):
             k = 2 * math.pi * i / 18
-            m.box(0.2, 0.012, 0.09, ex + math.cos(k) * 0.2, ey + 0.32, ez + math.sin(k) * 0.2, "steel", 0, turn=Matrix.Rotation(-k, 3, "Y") @ Matrix.Rotation(0.6, 3, "X"))
+            m.box(0.2, 0.012, 0.09, ex + math.cos(k) * 0.2, ey + 0.32, ez + math.sin(k) * 0.2, "steel", 0, to=f"fan_{s}", turn=Matrix.Rotation(-k, 3, "Y") @ Matrix.Rotation(0.6, 3, "X"))
         m.box(0.09, 0.36, 1.1, ex, ey + 0.95, ez + 0.42, "white", 0.03)
         m.round(0.045, 0.05, s * 5.12, y0 + 6.05, axis, "red_light" if s < 0 else "blue_light", "y", sides=10)
         for d in (-0.14, 0.14):

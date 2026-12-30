@@ -113,6 +113,7 @@ export class Traffic {
     this.next += gap;
     const before = this.lane;
     this.lane = this.neighbour(before);
+    if(this.rows.length>32)this.rows.shift();
     this.rows.push({ meet, lane: this.lane });
 
     // The tank is in the open lane, halfway from the last row, so following the tanks is always a safe way through.

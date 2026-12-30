@@ -1,3 +1,4 @@
+import {kit,liveries} from './crew.ts';
 import {
   BoxGeometry, CanvasTexture, type ColorRepresentation, CylinderGeometry, DoubleSide, Group, LatheGeometry, type Material, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector2,
@@ -35,7 +36,7 @@ export function lettering(words: string, colour: string, width: number, height: 
 /** The crew's own vehicles. The front points to -z and the wheels stand on y = 0. */
 export const VEHICLES: Record<SkinId, () => Group> = {
   truck: () => vehicle('truck', ['red', 'white']),
-  plane: () => vehicle('plane', ['trim', 'white']),
+  plane: () => vehicle('plane', ['trim', 'white'],liveries[kit.wear.color]),
 };
 
 const CAR_COLOURS = ['#1d2126', '#d9dcdf', '#7d868f', '#1f3d66', '#6f1a22', '#c9c4b8', '#3c4a40'];

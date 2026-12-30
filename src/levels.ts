@@ -3,9 +3,10 @@
  * `change` moves over one lane while it is still far away.
  */
 export type Kind = 'pull' | 'slow' | 'stuck' | 'change';
-export type Weather = 'day' | 'night' | 'rain';
+export type Weather = 'day' | 'night' | 'rain' | 'sunset' | 'dawn';
 
 export type Level = {
+  routeOffset?: number;
   stops: number;
   /** Tanks needed before each stop. */
   tanks: number;
@@ -55,20 +56,21 @@ function gentler(l: Level): Level {
 function harder(l: Level): Level {
   return {
     ...l, tanks: l.tanks + 1, speed: l.speed * 1.2, rest: l.rest * 0.62, crowd: Math.min(0.92, l.crowd * 1.25),
-    mix: { pull: 1, slow: 2, stuck: 2, change: 2, ...(l.mix.change && { change: 3 }) },
+    mix: { pull: 1, slow: 2, ...(l.mix.stuck && {stuck:2}), ...(l.mix.change && { change: 3 }) },
   };
 }
 
 /** Half as much traffic again, for the airplane, which is the harder of the two to steer. */
 function busier(l: Level): Level {
   const { slow = 0, stuck = 0 } = l.mix;
-  return { ...l, tanks: l.tanks + 1, speed: l.speed * 1.1, rest: l.rest * 0.75, crowd: Math.min(0.92, l.crowd * 1.125), mix: { ...l.mix, slow: slow + 1, stuck: stuck + 1 } };
+  return { ...l, tanks: l.tanks + 1, speed: l.speed * 1.1, rest: l.rest * 0.75, crowd: Math.min(0.92, l.crowd * 1.125), mix: { ...l.mix, slow: slow + 1, ...(stuck && {stuck:stuck+1}) } };
 }
 
 export function levelFor(skin: 'truck' | 'plane', mode: Mode, number: number): Level {
   const base = LEVEL_LIST[number - 1]!;
   if (mode === 'hard') return skin === 'plane' ? busier(base) : harder(base);
-  return skin === 'plane' ? gentler(base) : base;
+  // On the fifth flight the original pattern could complete the approach without steering.
+  return skin === 'plane' ? {...gentler(base),routeOffset:number===5?1:0} : base;
 }
 
 /** The endless drive for the smallest children. Everybody makes way, and there is no stop to reach. */

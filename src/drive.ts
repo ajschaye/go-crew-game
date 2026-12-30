@@ -37,7 +37,7 @@ export type Drive = {
 export type Happened = { hit: boolean; tank: boolean; full: boolean; stopped: boolean };
 
 export function newDrive(levelNumber: number, seed = 1, level: Level = LEVEL_LIST[levelNumber - 1]!): Drive {
-  const own = levelNumber * 1000 + seed;
+  const own = levelNumber * 1000 + seed + (level.routeOffset??0);
   return {
     level, seed: own, traffic: new Traffic(level, own, 0),
     x: 0, sideSpeed: 0, distance: 0, speed: 0, time: 0, hits: 0, safeUntil: 0,

@@ -1,3 +1,4 @@
+import { type Stats, readStats, prefs, configure } from './crew.ts';
 import { FEEL, type Feel } from './input/tilt.ts';
 import { type Mode, MODES } from './levels.ts';
 import { LEVELS, SKIN_IDS, type SkinId } from './skins.ts';
@@ -14,7 +15,7 @@ export type Hits = (typeof HITS)[number];
 /** Counts the finished levels of each game. They are finished in order, so one number is enough. */
 export type Done = Record<SkinId, number>;
 /** Easy and hard levels are finished separately, so a change of mode never takes anything away. */
-export type Player = { picture: Picture; mode: Mode; done: Done; doneHard: Done };
+export type Player = { stats?: Stats; picture: Picture; mode: Mode; done: Done; doneHard: Done };
 export type Settings = { feel: Feel; hits: Hits; timer: boolean; sound: boolean; music: boolean; walk: Walk; seenSetup: boolean };
 /** How a child moves the crew member at a stop: by tapping where to go, or by sliding a thumb. */
 export type Walk = 'tap' | 'thumb';
@@ -25,7 +26,7 @@ const KEY = 'go-crew.save';
  * Older saves hold defaults that nobody chose, so those are not kept: 1 hit before version 2, and gentle steering before
  * version 3.
  */
-const VERSION = 3;
+const VERSION = 4;
 /** Where the tilt test kept its one setting. */
 const OLD_FEEL_KEY = 'go-crew.feel';
 
@@ -43,6 +44,7 @@ function readPlayer(value: unknown): Player | null {
   const { picture, mode, ...counts } = fields(value);
   if (!isPicture(picture)) return null;
   const player = newPlayer(picture);
+  if(counts.stats) player.stats=readStats(counts.stats);
   player.mode = MODES.find((m) => m === mode) ?? 'easy';
   for (const part of ['done', 'doneHard'] as const) for (const id of SKIN_IDS) {
     const count = fields(counts[part])[id];
@@ -63,6 +65,7 @@ export function load(store: Store = localStorage): Save {
   }
   const players: unknown[] = Array.isArray(raw.players) ? raw.players : [];
   const s = fields(raw.settings);
+  configure(raw.options);
   const version = typeof raw.version === 'number' ? raw.version : 1;
   const hits = version < 2 && s.hits === 1 ? undefined : s.hits;
   const feel = version < 3 && s.feel === 'gentle' ? undefined : s.feel;
@@ -82,7 +85,7 @@ export function load(store: Store = localStorage): Save {
 
 export function store(save: Save, to: Store = localStorage): void {
   try {
-    to.setItem(KEY, JSON.stringify({ version: VERSION, ...save }));
+    to.setItem(KEY, JSON.stringify({ version: VERSION, options:prefs, ...save }));
   } catch {
     // Private browsing can refuse. Progress then lasts until the page closes.
   }

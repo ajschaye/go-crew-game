@@ -1,7 +1,21 @@
 /** Fire, smoke and water. */
+import { HoseGeometry } from './hose.ts';
 import {
-  AdditiveBlending, BufferGeometry, CanvasTexture, Float32BufferAttribute, Group, Mesh, PlaneGeometry, Points, PointsMaterial, ShaderMaterial, Sprite,
-  SpriteMaterial, SRGBColorSpace, Vector3,
+  MeshBasicMaterial,
+  AdditiveBlending,
+  BufferGeometry,
+  CanvasTexture,
+  Float32BufferAttribute,
+  Group,
+  Mesh,
+  PlaneGeometry,
+  Points,
+  PointsMaterial,
+  ShaderMaterial,
+  Sprite,
+  SpriteMaterial,
+  SRGBColorSpace,
+  Vector3,
 } from 'three';
 
 const FIRE = /* glsl */ `
@@ -60,9 +74,12 @@ export class Flame extends Group {
   constructor(size: number, seed: number, smoky = 5) {
     super();
     this.material = new ShaderMaterial({
-      uniforms: { time: { value: 0 }, seed: { value: seed }, life: { value: 1 } }, fragmentShader: FIRE,
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      transparent: true, depthWrite: false,
+      uniforms: { time: { value: 0 }, seed: { value: seed }, life: { value: 1 } },
+      fragmentShader: FIRE,
+      vertexShader:
+        'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      transparent: true,
+      depthWrite: false,
     });
     const fire = new Mesh(sheet, this.material);
     fire.scale.set(size * 1.15, size * 1.7, 1);
@@ -90,7 +107,10 @@ export class Smoke extends Group {
     super();
     this.size = size;
     this.seed = seed;
-    this.puffs = Array.from({ length: count }, () => new Sprite(new SpriteMaterial({ map: puffPicture(), color: colour, transparent: true, depthWrite: false })));
+    this.puffs = Array.from(
+      { length: count },
+      () => new Sprite(new SpriteMaterial({ map: puffPicture(), color: colour, transparent: true, depthWrite: false })),
+    );
     if (count) this.add(...this.puffs);
   }
 
@@ -110,28 +130,56 @@ const DROPS = 260;
 /** A stream of water from a hose, with spray where it lands. */
 export class Water extends Group {
   private drops: Points;
+  private stream = new Mesh(
+    new HoseGeometry(),
+    new MeshBasicMaterial({ color: '#bde9ff', opacity: 0.76, transparent: true, depthWrite: false }),
+  );
+  private path = Array.from({ length: 7 }, () => new Vector3());
   private spray = new Smoke(7, 0.55, '#eaf4fb');
 
   constructor() {
     super();
     const shape = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(new Float32Array(DROPS * 3), 3));
-    this.drops = new Points(shape, new PointsMaterial({
-      map: puffPicture(), color: '#d8eefb', size: 0.42, transparent: true, opacity: 0.75, depthWrite: false, blending: AdditiveBlending,
-    }));
+    this.drops = new Points(
+      shape,
+      new PointsMaterial({
+        map: puffPicture(),
+        color: '#d8eefb',
+        size: 0.42,
+        transparent: true,
+        opacity: 0.75,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      }),
+    );
     this.drops.frustumCulled = false;
-    this.add(this.drops, this.spray);
+    this.stream.frustumCulled = false;
+    this.add(this.drops, this.spray, this.stream);
     this.visible = false;
   }
 
   update(seconds: number, from: Vector3, to: Vector3): void {
     const spots = this.drops.geometry.getAttribute('position');
     const length = from.distanceTo(to);
-    const side = new Vector3().subVectors(to, from).cross(new Vector3(0, 1, 0)).normalize();
+    for (const [i, v] of this.path.entries()) {
+      v.lerpVectors(from, to, i / 6);
+      v.y += Math.sin((i * Math.PI) / 6) * length * 0.09;
+    }
+    this.stream.geometry.bend(this.path, 1);
+    const side = new Vector3()
+      .subVectors(to, from)
+      .cross(new Vector3(0, 1, 0))
+      .normalize();
     for (let n = 0; n < DROPS; n++) {
       const t = (n / DROPS + seconds * 1.9) % 1;
       const wide = 0.03 + t * 0.32;
       const [a, b] = [Math.sin(n * 12.9898) * wide, Math.sin(n * 78.233) * wide];
-      spots.setXYZ(n, from.x + (to.x - from.x) * t + side.x * a, from.y + (to.y - from.y) * t + Math.sin(t * Math.PI) * length * 0.09 + b, from.z + (to.z - from.z) * t + side.z * a);
+      spots.setXYZ(
+        n,
+        from.x + (to.x - from.x) * t + side.x * a,
+        from.y + (to.y - from.y) * t + Math.sin(t * Math.PI) * length * 0.09 + b,
+        from.z + (to.z - from.z) * t + side.z * a,
+      );
     }
     spots.needsUpdate = true;
     this.spray.position.copy(to);

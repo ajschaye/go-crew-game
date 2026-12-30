@@ -1,3 +1,4 @@
+import {prefs} from './crew.ts';
 /**
  * An endless drive for the smallest children. There is nothing to read, nothing to lose and no end. Balloons pop, and every
  * few of them there is a rainbow to go through. Only a grown-up who holds the button gets out.
@@ -63,7 +64,8 @@ export class Little {
     const { skin, steering, catchUp } = this.o;
     this.now = seconds;
     for (let left = Math.min(elapsed, catchUp); left > 0; left -= 0.05) {
-      const now = step(this.drive, steering.value, Math.min(left, 0.05));
+      const target=this.drive.traffic.tanks.find(t=>!t.got&&t.at>this.drive.distance);
+      const now = step(this.drive, prefs.assist&&target?{by:'place',amount:target.x/5}:steering.value, Math.min(left, 0.05));
       if (now.tank) this.pop();
       if (now.hit) {
         sounds.pop();

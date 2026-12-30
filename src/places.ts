@@ -1,3 +1,5 @@
+import {dressBlock,landscape} from './district.ts';
+import type {Season} from './crew.ts';
 /** The streets, the sky, and what waits at each stop. */
 import {
   type BufferGeometry, BoxGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh,
@@ -13,7 +15,7 @@ import type { SkinId, StopKind } from './skins.ts';
 import { random } from './traffic.ts';
 
 /** Pieces that come round again and again as the player moves. `gap` is the length of each. */
-export type Place = { pieces: Group[]; gap: number };
+export type Place = { pieces: Group[]; gap: number; animate?:(t:number)=>void };
 
 const KERB_LINE = 8.6;
 const WALL_LINE = 12.4;
@@ -234,7 +236,8 @@ export const shopGlass = (night: boolean) =>
   new MeshStandardMaterial({ color: night ? '#5c4626' : '#141b20', roughness: 0.08, metalness: 0.4, emissive: night ? '#ffbe63' : '#000000', emissiveIntensity: night ? 0.75 : 0 });
 
 /** An avenue. Each piece is one block with a crossing at its near end. */
-function city(weather: Weather): Place {
+function city(weather: Weather,level=1,season:Season='Summer',little=false): Place {
+  const updates:((t:number)=>void)[]=[];
   const gap = 66;
   const cross = 11;
   const night = weather === 'night';
@@ -242,7 +245,7 @@ function city(weather: Weather): Place {
   const wet = weather === 'rain' ? 0.28 : 0.93;
   const line = paint('#cfd0cc', 0.85);
   const pieces = Array.from({ length: 4 }, (_, piece) => {
-    const rand = random(piece + 40);
+    const rand = random(piece + 40+level*15);
     const parts = new Group();
     const block = new Group();
     block.add(ground('asphalt', KERB_LINE * 2, gap, 7, 0, 0, -gap / 2, { normal: true, roughness: wet }));
@@ -256,7 +259,7 @@ function city(weather: Weather): Place {
       let z = -cross;
       while (z > -gap + 1) {
         const length = Math.min(gap + z, 10 + Math.floor(rand() * 3) * 2.5);
-        const tall = rand() < 0.28;
+        const tall = rand() < (level===5||level===10?.82:level<=2?.1:.28);
         building(block, parts, side, WALL_LINE, z, length, tall ? 9 + Math.floor(rand() * 7) : 4 + Math.floor(rand() * 3), tall ? 3 : [0, 1, 2, 4][Math.floor(rand() * 4)]!, look, rand);
         z -= length;
       }
@@ -284,10 +287,10 @@ function city(weather: Weather): Place {
     for (const x of [-6.2, 6.2]) parts.add(box(0.12, 0.02, gap - cross - 2, line, x, 0.012, -cross - (gap - cross) / 2));
     const cover = new Mesh(new CylinderGeometry(0.42, 0.42, 0.03, 20), paint('#3b3d40', 0.6, 0.5));
     cover.position.set(1.4, 0.008, -34);
-    parts.add(cover);
+    parts.add(cover);updates.push(dressBlock(block,parts,piece,level,season,little));
     return block.add(bake(parts));
   });
-  return { pieces, gap };
+  return { pieces, gap, animate:t=>updates.forEach(fn=>fn(t)) };
 }
 
 const clouds = new Map<string, SpriteMaterial[]>();
@@ -295,7 +298,7 @@ const clouds = new Map<string, SpriteMaterial[]>();
 function cloudPictures(weather: Weather): SpriteMaterial[] {
   let found = clouds.get(weather);
   if (found) return found;
-  const [light, dark] = { day: ['255,255,255', '168,184,204'], night: ['72,88,128', '30,38,66'], rain: ['176,186,195', '104,114,124'] }[weather] as [string, string];
+  const [light, dark] = { dawn:['255,245,226','227,181,162'],sunset:['255,192,122','126,101,128'],day: ['255,255,255', '168,184,204'], night: ['72,88,128', '30,38,66'], rain: ['176,186,195', '104,114,124'] }[weather] as [string, string];
   found = Array.from({ length: 4 }, (_, seed) => {
     const rand = random(seed + 300);
     const canvas = document.createElement('canvas');
@@ -329,7 +332,8 @@ function cloudPictures(weather: Weather): SpriteMaterial[] {
 const SKY_DEPTH = 34;
 
 /** Clouds beside the way, with fields, woods, roads and small towns far below. */
-function sky(weather: Weather): Place {
+function sky(weather: Weather,level=1,season:Season='Summer'): Place {
+  const updates:((t:number)=>void)[]=[];
   const gap = 60;
   const night = weather === 'night';
   const pictures = cloudPictures(weather);
@@ -343,9 +347,10 @@ function sky(weather: Weather): Place {
       cloud.position.set((n % 2 ? 1 : -1) * (19 + rand() * 26), rand() * 17 - 12, -rand() * gap);
       group.add(cloud);
     }
-    return group.add(land(piece, gap, night));
+    const area=land(piece,gap,night);updates.push(landscape(area,level,piece,season));
+    return group.add(area);
   });
-  return { pieces, gap };
+  return { pieces, gap, animate:t=>updates.forEach(fn=>fn(t)) };
 }
 
 function land(piece: number, gap: number, night: boolean): Group {
@@ -395,7 +400,7 @@ function land(piece: number, gap: number, night: boolean): Group {
   return group.add(bake(parts), houses);
 }
 
-export const PLACES: Record<SkinId, (weather: Weather) => Place> = { truck: city, plane: sky };
+export const PLACES: Record<SkinId, (weather: Weather,level?:number,season?:Season,little?:boolean) => Place> = { truck: city, plane: sky };
 
 /** How far the ground is below the vehicle, going by the distance to the nearest stop. */
 export const HEIGHTS: Record<SkinId, (fromStop: number) => number> = {
@@ -445,6 +450,7 @@ export const STOP_PLACES: Record<StopKind, (weather: Weather) => { group: Group;
     for (let z = -100; z < 80; z += 11) parts.add(box(0.5, 0.03, 6, white, 0, 0, z));
     for (const x of [-9, 9]) parts.add(box(0.3, 0.03, 198, white, x, 0, -10));
     for (let x = -6; x <= 6; x += 2) if (x) parts.add(box(1, 0.03, 9, white, x, 0, 60));
+    for(const x of [-9.6,9.6])for(let i=0;i<33;i++)parts.add(box(.19,.15,.23,glow(i%4?'#ffefa3':'#58e6ff'),x,.12,-95+5*i));
     const bridge = jetBridge(3.5);
     bridge.position.set(24.5, 0, -30);
     bridge.rotation.y = -Math.PI / 2;

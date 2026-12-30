@@ -1,5 +1,6 @@
 # Go Crew!
 
+See the [Go Crew! 2 preview guide](docs/GO-CREW-2.md) for Crew Base, the new controls, local saves and device checks.
 A 3D web game for kids. Drive a fire truck through big-city streets, or fly a plane between airports. Tilt the
 device to steer, collect what you need, then help people at each stop.
 
@@ -40,7 +41,7 @@ on the Vercel site.
   people from `src/person.ts`, and fire, smoke and water from `src/effects.ts`.
 - `src/sky.ts` paints the sky and lights everything with it. `src/assets.ts` loads the models and surfaces.
 - `art/` holds the scripts that make those models and surfaces. See [art/README.md](art/README.md).
-- `src/phrases.ts` lists everything the game says. After a change, run `scripts/voice.py` to record it again.
+- `src/phrases.ts` lists the recorded lines. After a change, run `scripts/voice.py` to record it again.
 - `src/little.ts` is the endless drive for small children, with balloons and rainbows from `src/party.ts`.
 - `src/ladder.ts` moves the truck's ladder, and `src/gear.ts` makes the tools, bags and baggage belt.
 - `src/audio.ts` plays voices and music and makes the siren, engines and other sounds. `scripts/music.py` composes the music.

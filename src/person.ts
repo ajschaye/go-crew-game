@@ -1,3 +1,5 @@
+import { Color } from 'three';
+import { kit, uniforms } from './crew.ts';
 import { AnimationMixer, type AnimationAction, Group, type Object3D, Mesh } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { person, type PersonName } from './assets.ts';
@@ -30,6 +32,23 @@ export class Person extends Group {
     this.body.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       o.castShadow = o.receiveShadow = true;
+      if ((name === 'firefighter' || name === 'crew') && o.geometry.attributes.color) {
+        o.geometry = o.geometry.clone();
+        const a = o.geometry.attributes.color,
+          p = o.geometry.attributes.position;
+        const color = new Color(uniforms[kit.wear.suit]);
+        for (let i = 0; i < a.count; i++) {
+          const r = a.getX(i),
+            g = a.getY(i),
+            b = a.getZ(i);
+          if (
+            (p.getY(i) > 1.72 && r < 0.032 && b < 0.042) ||
+            (g > 0.34 && r > 0.32 && b < 0.12) ||
+            (name === 'crew' && b > r * 1.4 && b > 0.05)
+          )
+            a.setXYZ(i, color.r, color.g, color.b);
+        }
+      }
       // The outline used for hiding does not follow the moving limbs.
       o.frustumCulled = false;
     });
