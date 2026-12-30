@@ -138,3 +138,17 @@ test('turning or folding the screen pauses, and GO sets straight ahead again', a
   await expect(page.locator('#notice')).toHaveText('GO!');
   await near(page, 0);
 });
+
+test('steering starts gentle, and a choice in the grown-up controls is remembered', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByLabel('Gentle')).toBeHidden();
+  await page.getByText('Grown-ups: controls').tap();
+  await expect(page.getByLabel('Gentle')).toBeChecked();
+  await expect(page.locator('#readout')).toContainText('full at 35');
+  await page.getByLabel('Quick').tap();
+  await expect(page.locator('#readout')).toContainText('full at 16');
+  await page.reload();
+  await expect(page.locator('#readout')).toContainText('full at 16');
+  await page.getByText('Grown-ups: controls').tap();
+  await expect(page.getByLabel('Quick')).toBeChecked();
+});

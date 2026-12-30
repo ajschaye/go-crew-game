@@ -34,6 +34,8 @@ button {
 fieldset { border: 0; padding: 0; margin: 16px 0 0; }
 fieldset label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; }
 input { width: 22px; height: 22px; accent-color: #c8201e; }
+summary { min-height: 44px; margin-top: 14px; padding: 10px; font-size: 16px; cursor: pointer; }
+#controls fieldset { margin-top: 0; }
 .tip { font-size: 14px; font-weight: 400; }
 #gauge {
   position: fixed; left: 50%; translate: -50%; bottom: max(18px, env(safe-area-inset-bottom));

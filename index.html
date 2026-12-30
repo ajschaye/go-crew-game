@@ -25,13 +25,16 @@
       <h1>Go Crew!</h1>
       <p>Tilt left and right to steer. Miss the cones.</p>
       <button id="go" type="button">GO</button>
-      <fieldset>
-        <legend>Steering</legend>
-        <label><input type="radio" name="feel" value="gentle" /> Gentle</label>
-        <label><input type="radio" name="feel" value="medium" /> Medium</label>
-        <label><input type="radio" name="feel" value="quick" checked /> Quick</label>
-      </fieldset>
-      <p class="tip">Grown-ups: turn on rotation lock with the device held sideways, so tilting does not flip the screen.</p>
+      <details id="controls">
+        <summary>Grown-ups: controls</summary>
+        <fieldset>
+          <legend>Steering</legend>
+          <label><input type="radio" name="feel" value="gentle" /> Gentle</label>
+          <label><input type="radio" name="feel" value="medium" /> Medium</label>
+          <label><input type="radio" name="feel" value="quick" /> Quick</label>
+        </fieldset>
+        <p class="tip">Turn on rotation lock with the device held sideways, so tilting does not flip the screen.</p>
+      </details>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

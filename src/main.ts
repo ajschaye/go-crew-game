@@ -2,6 +2,7 @@ import './style.css';
 import { newDrive, step } from './drive.ts';
 import { screenAngle, Steering } from './input/steering.ts';
 import { FEEL, type Feel } from './input/tilt.ts';
+import { loadFeel, saveFeel } from './settings.ts';
 import { View } from './scene.ts';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -76,8 +77,13 @@ go.addEventListener('click', () => void play());
 pauseButton.addEventListener('click', pause);
 document.addEventListener('visibilitychange', () => document.hidden && pause());
 
+steering.feel = loadFeel();
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name=feel]')) {
-  input.addEventListener('change', () => (steering.feel = input.value as Feel));
+  input.checked = input.value === steering.feel;
+  input.addEventListener('change', () => {
+    steering.feel = input.value as Feel;
+    saveFeel(steering.feel);
+  });
 }
 
 let width = innerWidth;

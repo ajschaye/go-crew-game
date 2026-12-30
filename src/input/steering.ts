@@ -12,7 +12,7 @@ export type Mode = 'tilt' | 'touch';
 export class Steering {
   /** Becomes `tilt` at the first sensor reading, however late that comes. */
   mode: Mode = 'touch';
-  feel: Feel = 'quick';
+  feel: Feel = 'gentle';
   beta = 0;
   gamma = 0;
   /** The way the picture was turned when the player last held it straight. */

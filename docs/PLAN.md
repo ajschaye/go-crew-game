@@ -74,8 +74,8 @@ Every course is checked by a test that proves there is always a gap wide enough 
 - On the iPhone Duo's inner screen, the browser's screen angle is a quarter turn away from the tilt sensor's. The game
   works out which edge is the bottom from gravity instead.
 - Tilt sets a place across the road, so a level device brings the vehicle back to the middle.
-- The game sets "straight ahead" from how the device is held at the start of each level. A tilt sensitivity setting
-  is included.
+- The game sets "straight ahead" from how the device is held at the start of each level. The grown-up settings
+  offer Gentle (the default), Medium and Quick steering, and the choice is saved on the device.
 - If tilt is refused or missing, holding the left or right side of the screen steers instead.
 - The iPhone Duo folds. The game is laid out for the inner screen only. Folding it in the middle of a level pauses
   the game.
