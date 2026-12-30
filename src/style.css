@@ -91,11 +91,18 @@ header h1 .words { background: var(--paper); padding: 6px 22px; }
 /* A ring that grows around the button. The button itself stays still, so it is easy to tap. */
 @keyframes ready { 0% { box-shadow: 0 0 0 0 #ffb300; } 80%, 100% { box-shadow: 0 0 0 16px #ffb30000; } }
 .level.open { animation: ready 1.4s ease-out infinite; }
-@media (prefers-reduced-motion: reduce) { .level.open { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .level.open, .act { animation: none; } }
 .notice {
   position: fixed; top: 84px; left: 50%; translate: -50%; margin: 0; width: max-content; max-width: 90vw;
   background: #ffffffe6; border-radius: 14px; padding: 11px 18px; pointer-events: none;
 }
+/* Covers the change from driving to walking. */
+.curtain { position: fixed; inset: 0; background: #0c1220; opacity: 0; transition: opacity 0.35s; pointer-events: none; }
+.curtain.shut { opacity: 1; }
+.task { position: fixed; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom)); display: grid; place-items: center; pointer-events: none; }
+.act { font-size: 32px; min-height: 84px; border-radius: 26px; animation: ready 1.4s ease-out infinite; }
+/* At a stop, the middle of the picture is where things happen. */
+.at-stop .notice { top: auto; bottom: max(18px, env(safe-area-inset-bottom)); }
 #readout {
   position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom));
   font: 13px/1.5 ui-monospace, monospace; background: #14213dcc; color: #fff; padding: 6px 10px;

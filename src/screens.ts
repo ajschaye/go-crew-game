@@ -118,3 +118,5 @@ export function grownUpScreen(save: Save, go: { changed: () => void; back: () =>
     h('p', { class: 'tip' }, 'Turn on rotation lock with the device held sideways, so tilting does not flip the screen.'),
     h('div', { class: 'erase' }, ...erase));
 }
+
+export const loadingScreen = (): HTMLElement => h('div', { class: 'panel small low' }, heading('Get ready!'));

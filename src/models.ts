@@ -1,18 +1,14 @@
 import {
-  BoxGeometry, CanvasTexture, CapsuleGeometry, type ColorRepresentation, ConeGeometry, CylinderGeometry, ExtrudeGeometry,
-  Group, type Material, Mesh, MeshBasicMaterial, MeshPhongMaterial, PlaneGeometry, Shape, SphereGeometry, SRGBColorSpace,
+  BoxGeometry, CanvasTexture, type ColorRepresentation, CylinderGeometry, DoubleSide, Group, LatheGeometry, type Material, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, Vector2,
 } from 'three';
-import { bake, glow } from './bake.ts';
+import { vehicle, type VehicleName } from './assets.ts';
+import { bake } from './bake.ts';
 import type { Kind } from './levels.ts';
 import type { SkinId } from './skins.ts';
 
-export const paint = (color: ColorRepresentation, shininess = 30) => new MeshPhongMaterial({ color, shininess });
-const RED = paint('#c4161c', 80);
-const WHITE = paint('#f4f5f7', 60);
-const SILVER = paint('#b9c0c9', 90);
-const GLASS = paint('#1b2836', 120);
-const RUBBER = paint('#17181b', 5);
-const NAVY = paint('#1d4f91', 70);
+export const paint = (color: ColorRepresentation, roughness = 0.8, metalness = 0) => new MeshStandardMaterial({ color, roughness, metalness });
+const WHITE = paint('#f1f2f3', 0.4);
 
 export function box(w: number, h: number, l: number, material: Material, x: number, y: number, z: number): Mesh {
   const mesh = new Mesh(new BoxGeometry(w, h, l), material);
@@ -20,7 +16,7 @@ export function box(w: number, h: number, l: number, material: Material, x: numb
   return mesh;
 }
 
-/** Words painted on the side of something. */
+/** Words painted on a flat surface. */
 export function lettering(words: string, colour: string, width: number, height: number): Mesh {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -36,170 +32,97 @@ export function lettering(words: string, colour: string, width: number, height: 
   return new Mesh(new PlaneGeometry(width, height), new MeshBasicMaterial({ map, transparent: true }));
 }
 
-/** Puts a copy of `sign` on the left and right of a vehicle. */
-function onBothSides(to: Group, make: () => Mesh, x: number, y: number, z: number): void {
-  for (const side of [-1, 1]) {
-    const sign = make();
-    sign.position.set(side * x, y, z);
-    sign.rotation.y = (side * Math.PI) / 2;
-    to.add(sign);
-  }
-}
+/** The crew's own vehicles. The front points to -z and the wheels stand on y = 0. */
+export const VEHICLES: Record<SkinId, () => Group> = {
+  truck: () => vehicle('truck', ['red', 'white']),
+  plane: () => vehicle('plane', ['trim', 'white']),
+};
 
-/** A quint: a pumper with its own ladder. The front points to -z and the wheels stand on y = 0. */
-function truck(): Group {
-  const g = new Group();
-  g.add(
-    // Cab, with a white roof.
-    box(2.1, 1.25, 2, RED, 0, 1.2, -2.5), box(2.02, 0.7, 1.7, GLASS, 0, 2.1, -2.45), box(2.1, 0.16, 2, WHITE, 0, 2.52, -2.5),
-    box(1.7, 0.5, 0.06, SILVER, 0, 1.05, -3.52), box(2.2, 0.3, 0.35, WHITE, 0, 0.6, -3.55),
-    // Pump panel, then the body with its roller doors.
-    box(2.02, 1.5, 0.7, SILVER, 0, 1.35, -1.12), box(2.1, 1.65, 3.9, RED, 0, 1.45, 1.2),
-    box(2.14, 0.16, 6.3, WHITE, 0, 0.85, 0), box(2, 0.25, 6.2, RUBBER, 0, 0.55, 0),
-    // Turntable and ladder.
-    box(1.1, 0.3, 1.1, SILVER, 0, 2.4, 2.2),
-  );
-  for (const side of [-1, 1]) {
-    for (const z of [-0.2, 0.9, 2]) g.add(box(0.03, 0.75, 0.9, SILVER, side * 1.06, 1.75, z));
-    for (const z of [-2.95, -2.05]) g.add(box(0.05, 0.6, 0.1, RED, side * 1.02, 2.1, z));
-    g.add(box(0.1, 0.14, 5.7, SILVER, side * 0.38, 2.78, -0.3), box(0.06, 0.06, 5.7, SILVER, side * 0.38, 3.0, -0.3));
-    g.add(box(0.75, 0.16, 0.3, side < 0 ? RED : NAVY, side * 0.45, 2.68, -3.2));
-    g.add(box(0.35, 0.2, 0.05, WHITE, side * 0.75, 0.95, -3.54), box(0.25, 0.25, 0.05, NAVY, side * 0.85, 1.9, 3.17));
-  }
-  for (let z = -3; z <= 2.4; z += 0.45) g.add(box(0.76, 0.07, 0.07, SILVER, 0, 2.78, z));
-  const tyre = new CylinderGeometry(0.52, 0.52, 0.42, 24).rotateZ(Math.PI / 2);
-  const hub = new CylinderGeometry(0.26, 0.26, 0.45, 16).rotateZ(Math.PI / 2);
-  for (const x of [-0.92, 0.92]) for (const z of [-2.55, 1.2, 2.35]) {
-    for (const [shape, material] of [[tyre, RUBBER], [hub, SILVER]] as const) {
-      const wheel = new Mesh(shape, material);
-      wheel.position.set(x, 0.52, z);
-      g.add(wheel);
-    }
-  }
-  onBothSides(g, () => lettering('GO CREW', '#ffffff', 2.4, 0.34), 1.08, 1.13, 1.05);
-  return g;
-}
-
-/** A small passenger jet, pointing to -z. `trim` is the colour of its tail, stripe and engines. */
-function plane(trim = NAVY, name = 'GO CREW'): Group {
-  const g = new Group();
-  const y = 1.5;
-  const body = new Mesh(new CapsuleGeometry(0.78, 5.4, 12, 28).rotateX(Math.PI / 2), WHITE);
-  body.position.y = y;
-  const tail = new Mesh(new ConeGeometry(0.72, 2.2, 24).rotateX(Math.PI / 2 - 0.12), WHITE);
-  tail.position.set(0, y + 0.15, 3.7);
-  g.add(body, tail);
-
-  const wing = (points: [number, number][], thick: number, material: MeshPhongMaterial) =>
-    new Mesh(new ExtrudeGeometry(new Shape().setFromPoints(points.map(([a, b]) => ({ x: a, y: b }) as never)), { depth: thick, bevelEnabled: false }), material);
-  const engine = new CapsuleGeometry(0.3, 0.7, 8, 18).rotateX(Math.PI / 2);
-  for (const side of [-1, 1]) {
-    const main = wing([[0.4, -1], [3.9, 0.9], [3.9, 1.5], [0.4, 0.9]], 0.12, SILVER);
-    main.rotation.x = Math.PI / 2;
-    main.position.y = y - 0.3;
-    main.scale.x = side;
-    const rear = wing([[0.1, 3.2], [1.5, 4.1], [1.5, 4.5], [0.1, 4.3]], 0.08, SILVER);
-    rear.rotation.x = Math.PI / 2;
-    rear.position.y = y + 0.4;
-    rear.scale.x = side;
-    const pod = new Mesh(engine, trim);
-    pod.position.set(side * 1.7, y - 0.68, -0.25);
-    g.add(main, rear, pod);
-    for (let z = -2.1; z <= 2.4; z += 0.42) g.add(box(0.05, 0.22, 0.18, GLASS, side * 0.75, y + 0.2, z));
-    g.add(box(0.04, 0.12, 5, trim, side * 0.775, y - 0.08, 0.1));
-  }
-  const fin = wing([[-3, 0.5], [-4.2, 2.1], [-4.7, 2.1], [-4.5, 0.4]], 0.1, trim);
-  fin.rotation.y = Math.PI / 2;
-  fin.position.set(-0.05, y, 0);
-  const windscreen = new Mesh(new SphereGeometry(0.72, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.9, 0.98, 0.75), GLASS);
-  windscreen.position.set(0, y + 0.12, -2.95);
-  g.add(fin, windscreen);
-  if (name) onBothSides(g, () => lettering(name, '#1d4f91', 1.6, 0.24), 0.8, y + 0.47, 0.2);
-  return g;
-}
-
-export const VEHICLES: Record<SkinId, () => Group> = { truck: () => bake(truck()), plane: () => bake(plane()) };
-
-const AMBER = glow('#ffb020');
-const LAMP = glow('#fff3c4');
-const BRAKE = glow('#e02222');
+const CAR_COLOURS = ['#1d2126', '#d9dcdf', '#7d868f', '#1f3d66', '#6f1a22', '#c9c4b8', '#3c4a40'];
+const TAXI = '#f2ae00';
 
 function car(kind: Kind, look: number): Group {
-  const g = new Group();
-  const taxi = look % 3 === 0;
-  const van = look % 7 === 1;
-  const colours = ['#2f3640', '#e8eaed', '#7f8c99', '#274b7a', '#8c1f28', '#1f5a46'];
-  const body = paint(taxi ? '#f7b500' : van ? '#8a5a33' : colours[look % colours.length]!, 90);
-  const high = van ? 1.5 : 0.55;
-  g.add(box(1.8, 0.62, 4.5, body, 0, 0.68, 0), box(1.7, 0.16, 4.3, RUBBER, 0, 0.36, 0));
-  if (van) g.add(box(1.8, high, 3, body, 0, 1.7, 0.7), box(1.7, 0.85, 1, GLASS, 0, 1.35, -1.2), box(1.8, 0.1, 1.1, body, 0, 1.82, -1.2));
-  else g.add(box(1.6, high, 2.3, GLASS, 0, 1.25, 0.2), box(1.62, 0.1, 1.9, body, 0, 1.57, 0.2));
-  if (taxi && !van) {
-    g.add(box(0.7, 0.24, 0.25, LAMP, 0, 1.74, 0.1));
-    for (const side of [-1, 1]) for (let z = -1.6; z < 1.8; z += 0.5) g.add(box(0.02, 0.13, 0.25, RUBBER, side * 0.91, 0.8, z));
-  }
-  const tyre = new CylinderGeometry(0.36, 0.36, 0.26, 14).rotateZ(Math.PI / 2);
-  for (const x of [-0.82, 0.82]) for (const z of [-1.4, 1.45]) {
-    const wheel = new Mesh(tyre, RUBBER);
-    wheel.position.set(x, 0.36, z);
-    g.add(wheel);
-  }
-  for (const side of [-1, 1]) g.add(box(0.36, 0.16, 0.05, BRAKE, side * 0.65, 0.82, 2.26), box(0.36, 0.16, 0.05, LAMP, side * 0.65, 0.78, -2.26));
-  return withLights(bake(g), kind, 0.72, 0.98, 2.27);
+  const name: VehicleName = look % 3 === 0 ? 'taxi' : look % 7 === 1 ? 'van' : look % 2 ? 'suv' : 'sedan';
+  const colour = name === 'taxi' ? TAXI : name === 'van' ? ['#e4e5e4', '#6b4a2e'][look % 2]! : CAR_COLOURS[look % CAR_COLOURS.length]!;
+  const g = vehicle(name, ['paint'], colour);
+  // Blinking lights warn that something is not moving, or is about to change lanes.
+  if (kind === 'slow') g.traverse((o) => o.name === 'blink' && (o.name = 'lamp'));
+  return g;
 }
 
-/** Blinking lights warn that something is not moving, or is about to change lanes. */
-function withLights(g: Group, kind: Kind, x: number, y: number, z: number): Group {
-  if (kind === 'slow') return g;
-  const lights = new Group();
-  for (const side of [-1, 1]) lights.add(box(0.34, 0.2, 0.08, AMBER, side * x, y, z));
-  const blink = bake(lights);
-  blink.name = 'blink';
-  return g.add(blink);
+let envelopes: MeshStandardMaterial[] | undefined;
+const balloonColours = [['#c8412b', '#f3c14b'], ['#2f6b3a', '#efe9d6'], ['#5b3f86', '#f0b62f'], ['#1b6fa8', '#eef0f2']] as const;
+
+/** The cloth of a hot-air balloon: coloured strips with seams, and a band in the middle. */
+function cloth([one, two]: readonly [string, string]): MeshStandardMaterial {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const pen = canvas.getContext('2d')!;
+  const strip = 1024 / 16;
+  for (let n = 0; n < 16; n++) {
+    pen.fillStyle = n % 2 ? one : two;
+    pen.fillRect(n * strip, 0, strip, 512);
+    // Each strip bulges between its seams.
+    const bulge = pen.createLinearGradient(n * strip, 0, (n + 1) * strip, 0);
+    for (const [at, dark] of [[0, 0.4], [0.18, 0.05], [0.5, 0], [0.82, 0.05], [1, 0.4]] as const) bulge.addColorStop(at, `rgba(0,0,0,${dark})`);
+    pen.fillStyle = bulge;
+    pen.fillRect(n * strip, 0, strip, 512);
+  }
+  pen.fillStyle = one;
+  pen.fillRect(0, 205, 1024, 60);
+  pen.fillStyle = 'rgba(0,0,0,.18)';
+  for (let y = 0; y < 512; y += 32) pen.fillRect(0, y, 1024, 1.5);
+  const map = new CanvasTexture(canvas);
+  map.colorSpace = SRGBColorSpace;
+  return new MeshStandardMaterial({ map, roughness: 0.7, side: DoubleSide });
 }
 
 function hotAirBalloon(look: number): Group {
+  envelopes ??= balloonColours.map(cloth);
   const g = new Group();
-  const colours = [['#e4572e', '#ffd166'], ['#3a7d44', '#f4f1de'], ['#6a4c93', '#ffca3a'], ['#1982c4', '#f4f5f7']] as const;
-  const [one, two] = colours[look % colours.length]!;
-  for (let n = 0; n < 10; n++) {
-    const slice = new Mesh(new SphereGeometry(1.35, 4, 16, (n * Math.PI) / 5, Math.PI / 5), paint(n % 2 ? one : two));
-    slice.scale.y = 1.15;
-    slice.position.y = 2.7;
-    g.add(slice);
-  }
-  g.add(box(0.7, 0.5, 0.7, paint('#7a4e2b'), 0, 0.35, 0));
-  for (const x of [-0.3, 0.3]) for (const z of [-0.3, 0.3]) g.add(box(0.04, 1, 0.04, RUBBER, x, 1.05, z));
-  return bake(g);
+  const side = [[0.42, 0], [0.62, 0.35], [1.05, 1.05], [1.42, 1.8], [1.58, 2.5], [1.52, 3.1], [1.25, 3.65], [0.75, 4.05], [0.25, 4.2], [0.01, 4.22]] as const;
+  const envelope = new Mesh(new LatheGeometry(side.map(([x, y]) => new Vector2(x, y)), 40), envelopes[look % envelopes.length]!);
+  envelope.position.y = 1.75;
+  envelope.castShadow = true;
+  const [wicker, rope] = [paint('#7a5230', 0.95), paint('#2b2a28')];
+  g.add(box(0.8, 0.6, 0.8, wicker, 0, 0.35, 0), box(0.88, 0.09, 0.88, paint('#4d3019', 0.9), 0, 0.67, 0), box(0.2, 0.2, 0.2, paint('#8b8f94', 0.4), 0, 1.45, 0));
+  for (const x of [-0.36, 0.36]) for (const z of [-0.36, 0.36]) g.add(box(0.025, 1.1, 0.025, rope, x, 1.2, z));
+  return bake(g).add(envelope);
 }
 
+const TRIMS = ['#a3151b', '#1f7a4a', '#d06a00', '#5b3f86'];
 function otherPlane(kind: Kind, look: number): Group {
   if (kind === 'stuck') return hotAirBalloon(look);
-  const trims = ['#c4161c', '#2a8f5b', '#e07a00', '#6a4c93'];
-  return withLights(bake(plane(paint(trims[look % trims.length]!, 70), '')), kind, 3.8, 1.3, 1.3);
+  const g = vehicle('plane', ['trim', 'white'], TRIMS[look % TRIMS.length]!);
+  hideGear(g);
+  g.scale.setScalar(0.72);
+  return new Group().add(g);
 }
+
+/** The wheels fold away in the air. */
+export const hideGear = (plane: Group, hidden = true): void => plane.traverse((o) => o.name === 'gear' && (o.visible = !hidden));
 
 /** The other vehicles of each game. `look` picks a colour and shape. */
 export const TRAFFIC: Record<SkinId, (kind: Kind, look: number) => Group> = { truck: car, plane: otherPlane };
 
-/** A tank to collect: a blue water drum or an orange fuel drum, with a ring that is easy to see. */
+/** A drum to collect: blue for water, orange for fuel. */
 function tank(colour: string, sign: string): Group {
   const g = new Group();
-  const drum = new Mesh(new CylinderGeometry(0.62, 0.62, 1.25, 20), paint(colour, 90));
-  drum.position.y = 1.15;
-  g.add(drum);
-  for (const y of [0.6, 1.15, 1.7]) {
-    const hoop = new Mesh(new CylinderGeometry(0.66, 0.66, 0.1, 20), WHITE);
-    hoop.position.y = y;
-    g.add(hoop);
-  }
-  const baked = bake(g);
+  const side = [[0, 0], [0.56, 0], [0.62, 0.05], [0.62, 0.4], [0.655, 0.43], [0.655, 0.47], [0.62, 0.5], [0.62, 0.85], [0.655, 0.88], [0.655, 0.92], [0.62, 0.95], [0.62, 1.28], [0.6, 1.34], [0.56, 1.34], [0.54, 1.3], [0, 1.3]] as const;
+  const drum = new Mesh(new LatheGeometry(side.map(([x, y]) => new Vector2(x, y)), 32), new MeshStandardMaterial({ color: colour, roughness: 0.32, metalness: 0.25, emissive: colour, emissiveIntensity: 0.35 }));
+  drum.position.y = 0.4;
+  drum.castShadow = true;
+  const cap = new Mesh(new CylinderGeometry(0.1, 0.1, 0.08, 14), WHITE);
+  cap.position.set(0.3, 1.74, 0);
+  g.add(cap);
+  const baked = bake(g).add(drum);
   for (const turn of [0, Math.PI]) {
-    const words = lettering(sign, '#ffffff', 1, 0.36);
-    words.position.set(Math.sin(turn) * 0.68, 1.4, Math.cos(turn) * 0.68);
+    const words = lettering(sign, '#ffffff', 1, 0.34);
+    words.position.set(Math.sin(turn) * 0.67, 1.08, Math.cos(turn) * 0.67);
     words.rotation.y = turn;
     baked.add(words);
   }
   return baked;
 }
-export const TANKS: Record<SkinId, () => Group> = { truck: () => tank('#1976d2', 'WATER'), plane: () => tank('#e8590c', 'FUEL') };
+export const TANKS: Record<SkinId, () => Group> = { truck: () => tank('#0f62b8', 'WATER'), plane: () => tank('#d9480f', 'FUEL') };

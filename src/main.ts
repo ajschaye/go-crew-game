@@ -1,11 +1,12 @@
 import './style.css';
-import { WebGLRenderer } from 'three';
+import { NeutralToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
+import { loadDrive, loadHeroes } from './assets.ts';
 import { loadVoice, setSound } from './audio.ts';
 import { screenAngle, Steering } from './input/steering.ts';
 import { FEEL } from './input/tilt.ts';
 import { Play } from './play.ts';
 import { finish, load, type Player, store } from './save.ts';
-import { grownUpScreen, levelScreen, pickScreen, pictureScreen, whoScreen } from './screens.ts';
+import { grownUpScreen, levelScreen, loadingScreen, pickScreen, pictureScreen, whoScreen } from './screens.ts';
 import { Showroom } from './showroom.ts';
 import type { SkinId } from './skins.ts';
 
@@ -18,6 +19,9 @@ const debug = new URLSearchParams(location.search).has('debug');
 const renderer = new WebGLRenderer({ canvas, antialias: true });
 let sharpness = Math.min(devicePixelRatio, 2);
 renderer.setPixelRatio(sharpness);
+renderer.toneMapping = NeutralToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = PCFShadowMap;
 const save = load();
 const steering = new Steering(canvas);
 const showroom = new Showroom();
@@ -30,6 +34,7 @@ function applySettings(): void {
 applySettings();
 
 function show(screen: HTMLElement, only: SkinId | null = null): void {
+  asked++;
   play?.close();
   play = null;
   showroom.only = only;
@@ -60,17 +65,40 @@ function who(): void {
 const pick = (player: Player): void => show(pickScreen(player, { pick: (skin) => levels(player, skin), back: who }));
 
 const levels = (player: Player, skin: SkinId): void =>
-  show(levelScreen(player, skin, { play: (level) => start(player, skin, level), back: () => pick(player) }), skin);
+  show(levelScreen(player, skin, { play: (level) => void start(player, skin, level), back: () => pick(player) }), skin);
 
-function start(player: Player, skin: SkinId, level: number): void {
+/** Tries again until the internet is back. */
+async function keepTrying(get: () => Promise<unknown>): Promise<void> {
+  for (;;) {
+    try {
+      await get();
+      return;
+    } catch {
+      await new Promise((done) => setTimeout(done, 2000));
+    }
+  }
+}
+
+let ready = false;
+/** The last level that was asked for, so that an earlier one still loading does not start. */
+let asked = 0;
+async function start(player: Player, skin: SkinId, level: number): Promise<void> {
+  const mine = ++asked;
+  if (!ready) {
+    show(loadingScreen(), skin);
+    asked = mine;
+    await keepTrying(loadDrive);
+    ready = true;
+    if (mine !== asked) return;
+  }
   play?.close();
   play = new Play({
-    skin, level, steering, ui, settings: save.settings,
+    skin, level, steering, ui, canvas, settings: save.settings,
     won() {
       finish(player, skin, level);
       store(save);
     },
-    next: () => start(player, skin, level + 1),
+    next: () => void start(player, skin, level + 1),
     home: () => levels(player, skin),
   });
   void play.go();
@@ -90,6 +118,11 @@ addEventListener('resize', resize);
 screen.orientation?.addEventListener('change', resize);
 document.addEventListener('visibilitychange', () => document.hidden && play?.pause());
 resize();
+void keepTrying(loadHeroes).then(() => {
+  showroom.fill();
+  // The rest comes while the child picks a game.
+  void loadDrive().catch(() => {});
+});
 addEventListener('click', loadVoice, { once: true, capture: true });
 who();
 
@@ -101,7 +134,7 @@ let sinceReadout = 1;
 let slow = 0;
 readout.hidden = !debug;
 // Lets the browser tests, and anyone testing by hand, look at the drive.
-if (debug) Object.assign(window, { drive: () => play?.drive });
+if (debug) Object.assign(window, { drive: () => play?.drive, job: () => play?.arrival?.job });
 requestAnimationFrame(function frame(now) {
   const elapsed = Math.max(0.001, (now - last) / 1000);
   last = now;
@@ -115,6 +148,12 @@ requestAnimationFrame(function frame(now) {
   fps += (1 / elapsed - fps) * 0.05;
   // A smooth picture matters more than a sharp one, so give up some sharpness on a device that cannot keep up.
   slow = play && fps < 45 ? slow + elapsed : 0;
+  if (slow > 1.5 && sharpness <= 1 && renderer.shadowMap.enabled) {
+    // Shadows go last. Materials are told, because they were made to expect shadows.
+    slow = 0;
+    play?.dropShadows();
+    renderer.shadowMap.enabled = false;
+  }
   if (slow > 1.5 && sharpness > 1) {
     slow = 0;
     sharpness = Math.max(1, sharpness - 0.35);

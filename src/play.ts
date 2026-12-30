@@ -1,25 +1,32 @@
 import type { WebGLRenderer } from 'three';
+import { Arrival } from './arrival.ts';
+import { loadPeople } from './assets.ts';
 import { sounds, speak } from './audio.ts';
 import { button, h, heading } from './dom.ts';
 import { type Drive, leaveStop, newDrive, step } from './drive.ts';
 import type { Steering } from './input/steering.ts';
+import { current, press } from './job.ts';
 import type { Settings } from './save.ts';
 import { DriveView } from './scene.ts';
 import { LEVELS, SKINS, type SkinId, stopKind, STOPS } from './skins.ts';
 
 const STRAIGHT_MS = 1200;
-const JOB_MS = 1700;
+const FADE_MS = 350;
+/** Say again what to do when nothing has happened for this long. */
+const REMIND_SECONDS = 9;
 const SIGNAL_EVERY = 9;
 const NO_TILT = 'No tilt here. Hold the left or right side of the screen to steer.';
 
 type Options = {
-  skin: SkinId; level: number; settings: Settings; steering: Steering; ui: HTMLElement;
+  skin: SkinId; level: number; settings: Settings; steering: Steering; ui: HTMLElement; canvas: HTMLCanvasElement;
   won: () => void; next: () => void; home: () => void;
 };
 
 /** One visit to a level: getting ready, driving, the stops, pausing, and the end. */
 export class Play {
   drive: Drive;
+  /** The scene at a stop, while there is one. */
+  arrival: Arrival | null = null;
   private o: Options;
   private view: DriveView;
   private driving = false;
@@ -33,6 +40,10 @@ export class Play {
   private goal = h('output', { class: 'status goal' });
   private hud: HTMLElement;
   private panel = h('div', { class: 'panel small' });
+  private curtain = h('div', { class: 'curtain' });
+  private task: HTMLElement;
+  private taskWord = '';
+  private idle = 0;
 
   constructor(o: Options) {
     this.o = o;
@@ -40,7 +51,11 @@ export class Play {
     this.view = new DriveView(o.skin, o.level, this.drive.level.weather);
     this.notice.setAttribute('role', 'status');
     this.hud = h('div', { class: 'hud' }, this.lives, this.goal, button('Stop', () => this.pause(), { class: 'red' }));
-    o.ui.replaceChildren(this.hud, this.notice, this.panel);
+    this.task = h('div', { class: 'task' });
+    this.task.hidden = true;
+    o.ui.replaceChildren(this.curtain, this.hud, this.task, this.notice, this.panel);
+    // They are large, so they are fetched while the child is driving.
+    void loadPeople().catch(() => {});
     this.say('');
   }
 
@@ -80,18 +95,39 @@ export class Play {
 
   pause(): void {
     if (!this.panel.hidden) return;
+    const { arrival } = this;
+    if (arrival && !arrival.active) return;
     this.stop();
-    this.ask([heading('Stopped'), button('Go!', () => void this.go(), { class: 'red big' }), this.homeButton()]);
+    const again = () => {
+      if (!arrival) return void this.go();
+      this.panel.hidden = true;
+      this.control();
+    };
+    this.ask([heading('Stopped'), button('Go!', again, { class: 'red big' }), this.homeButton()]);
   }
 
   /** Leaves the level for good. */
   close(): void {
     this.stop();
+    this.arrival?.close();
+    this.arrival = null;
+    this.o.ui.classList.remove('at-stop');
     this.view.dispose();
+  }
+
+  /** For a device that is too slow to draw shadows. */
+  dropShadows(): void {
+    this.view.dropShadows();
+    this.arrival?.dropShadows();
   }
 
   frame(renderer: WebGLRenderer, seconds: number, elapsed: number, aspect: number): void {
     const { steering, settings, skin } = this.o;
+    if (this.arrival) {
+      this.arrival.frame(renderer, seconds, Math.min(elapsed, 0.05), aspect);
+      this.guide(elapsed);
+      return;
+    }
     // The sensor can start late. Tilt takes over as soon as it does.
     if (steering.mode === 'tilt' && this.notice.textContent === NO_TILT) this.say('');
     if (this.driving) {
@@ -109,10 +145,10 @@ export class Play {
         sounds[SKINS[skin].signal]();
       }
       if (settings.hits && drive.hits >= settings.hits) this.lose();
-      else if (now.stopped) this.arrive();
+      else if (now.stopped) void this.arrive();
     }
     this.showStatus();
-    this.view.draw(renderer, this.drive, seconds, elapsed, aspect);
+    this.view.draw(renderer, this.drive, seconds, aspect);
   }
 
   private showStatus(): void {
@@ -126,24 +162,114 @@ export class Play {
     if (this.goal.ariaLabel !== `${have} of ${need} tanks`) this.goal.ariaLabel = `${have} of ${need} tanks`;
   }
 
-  /** Stage 3 replaces this one tap with a scene to walk around in. */
-  private arrive(): void {
+  /** Closes the curtain, makes a change behind it, and opens it again. False if the level was left meanwhile. */
+  private async behindCurtain(change: () => Promise<void> | void): Promise<boolean> {
+    const mine = this.run;
+    this.curtain.classList.add('shut');
+    await new Promise((done) => setTimeout(done, FADE_MS));
+    if (mine === this.run) await change();
+    this.curtain.classList.remove('shut');
+    return mine === this.run;
+  }
+
+  private async arrive(): Promise<void> {
     this.stop();
-    const job = STOPS[stopKind(this.o.skin, this.o.level, this.drive.leg)];
-    const act = button(job.act, () => {
-      this.view.finishJob();
-      sounds.tank();
-      const mine = this.run;
+    const { skin, level, canvas } = this.o;
+    const kind = stopKind(skin, level, this.drive.leg);
+    void speak(STOPS[kind]);
+    this.hud.hidden = true;
+    const mine = this.run;
+    const there = await this.behindCurtain(async () => {
+      for (;;) {
+        try {
+          await loadPeople();
+          break;
+        } catch {
+          this.say('No internet. Trying again...');
+          await new Promise((done) => setTimeout(done, 2000));
+          if (mine !== this.run) return;
+        }
+      }
+      if (mine !== this.run) return;
+      this.say('');
+      this.arrival = new Arrival(skin, kind, level, this.drive.leg >= this.drive.level.stops, this.drive.level.weather, canvas);
+    });
+    if (!there) return;
+    const { control } = SKINS[skin];
+    this.ask([heading(STOPS[kind]), button(control, () => {
       this.panel.hidden = true;
-      setTimeout(() => {
-        if (mine !== this.run) return;
-        leaveStop(this.drive);
-        if (this.drive.phase === 'finished') this.win();
-        else this.ask([heading('Good job!'), button('Go!', () => void this.go(), { class: 'red big' })], true);
-      }, JOB_MS);
-    }, { class: 'red big' });
-    this.ask([heading(job.title), act], true);
-    void speak(job.title);
+      this.control();
+    }, { class: 'red big' })], true);
+  }
+
+  /** Lets the child walk the crew member. */
+  private control(): void {
+    this.arrival!.active = true;
+    this.o.ui.classList.add('at-stop');
+    this.hud.hidden = false;
+    this.taskWord = '';
+    this.idle = 0;
+  }
+
+  /** Shows and says what to do next, and offers the button once the crew member stands at the marker. */
+  private guide(elapsed: number): void {
+    const { arrival } = this;
+    if (!arrival?.active) {
+      this.task.hidden = true;
+      return;
+    }
+    const { job } = arrival;
+    const step = current(job);
+    set(this.lives, `Level ${this.o.level}`);
+    if (!step) {
+      arrival.active = false;
+      void this.jobDone();
+      return;
+    }
+    const near = arrival.isNear();
+    const key = `${job.index} ${job.mode} ${near}`;
+    this.idle = job.moving || job.aim ? 0 : this.idle + elapsed;
+    if (key !== this.taskWord) {
+      const fresh = !this.taskWord.startsWith(`${job.index} `);
+      this.taskWord = key;
+      this.idle = 0;
+      set(this.goal, step.word);
+      if (fresh && job.mode === 'walk') void speak(step.word);
+      const act = () => press(job);
+      this.task.replaceChildren(...(near ? [button(step.word, act, { class: 'red big act' })] : []));
+      if (job.mode === 'spray') this.say('Touch the fire!');
+      else this.say(near || job.mode !== 'walk' ? '' : 'Tap where to go.');
+      this.task.hidden = !near;
+    }
+    if (this.idle > REMIND_SECONDS && job.mode !== 'watch') {
+      this.idle = 0;
+      void speak(near || job.mode === 'spray' ? step.word : 'Go to the light');
+    }
+  }
+
+  private async jobDone(): Promise<void> {
+    this.task.hidden = true;
+    this.hud.hidden = true;
+    this.say('');
+    sounds.win();
+    void speak('Thank you!');
+    const mine = this.run;
+    await new Promise((done) => setTimeout(done, 1500));
+    if (mine !== this.run) return;
+    leaveStop(this.drive);
+    if (this.drive.phase === 'finished') {
+      this.win();
+      return;
+    }
+    this.ask([heading('Good job!'), button('Go!', async () => {
+      this.panel.hidden = true;
+      const back = await this.behindCurtain(() => {
+        this.arrival?.close();
+        this.arrival = null;
+        this.o.ui.classList.remove('at-stop');
+      });
+      if (back) void this.go();
+    }, { class: 'red big' })], true);
   }
 
   private win(): void {
@@ -182,6 +308,8 @@ export class Play {
 
   private stop(): void {
     this.run++;
+    if (this.arrival) this.arrival.active = false;
+    this.task.hidden = true;
     this.driving = false;
     this.o.steering.releaseAll();
     void this.screenLock?.release();

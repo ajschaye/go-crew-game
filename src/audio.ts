@@ -70,6 +70,26 @@ function note(pitch: number, start: number, length: number, shape: OscillatorTyp
   tone.stop(from + length);
 }
 
+let noise: AudioBuffer | undefined;
+/** Rushing water. */
+function hiss(length: number, pitch: number, loud: number): void {
+  if (!on) return;
+  const ctx = ready();
+  if (!noise) {
+    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  const from = ctx.currentTime;
+  const source = new AudioBufferSourceNode(ctx, { buffer: noise });
+  const tone = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: pitch, Q: 0.6 });
+  const volume = new GainNode(ctx, { gain: 0 });
+  volume.gain.linearRampToValueAtTime(loud, from + length * 0.3);
+  volume.gain.linearRampToValueAtTime(0, from + length);
+  source.connect(tone).connect(volume).connect(ctx.destination);
+  source.start(from, Math.random() * 0.6, length);
+}
+
 export const sounds = {
   tap: () => note(520, 0, 0.08, 'sine'),
   bump: () => note(120, 0, 0.35, 'square', 0.14, 50),
@@ -79,5 +99,7 @@ export const sounds = {
     note(620, i * 0.8, 0.45, 'triangle', 0.06, 980);
     note(980, i * 0.8 + 0.4, 0.45, 'triangle', 0.06, 620);
   }),
+  water: () => hiss(0.3, 2600, 0.035),
+  cut: () => note(170 + Math.random() * 40, 0, 0.2, 'sawtooth', 0.035, 120),
   chime: () => [784, 622].forEach((pitch, i) => note(pitch, i * 0.35, 0.8, 'sine', 0.1)),
 };

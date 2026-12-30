@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openLevel, seed, skipToStop } from './help.ts';
+import { doStop, openLevel, seed, skipToStop } from './help.ts';
 
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).tap();
 /** Holds a button down for as long as a grown-up would. */
@@ -35,7 +35,7 @@ test('finishing a level opens the next one, for that game only, and it is saved'
   await page.goto('/?debug');
   await openLevel(page);
   await skipToStop(page);
-  await press(page, 'Put out the fire');
+  await doStop(page);
   await expect(page.getByRole('button', { name: 'You did it!' })).toBeVisible();
   await press(page, 'Home');
   await expect(page.getByRole('button', { name: 'Level 1, done' })).toBeVisible();
@@ -57,12 +57,12 @@ test('a level with two stops goes on after the first', async ({ page }) => {
   await openLevel(page, 'Fire Truck', 4);
   await expect(page.locator('.goal')).toContainText('Stop 1 of 2');
   await skipToStop(page);
-  await press(page, 'Help the people');
+  await doStop(page);
   await expect(page.getByRole('button', { name: 'Good job!' })).toBeVisible();
   await press(page, 'Go!');
   await expect(page.locator('.goal')).toContainText('○○○○  Stop 2 of 2');
   await skipToStop(page);
-  await press(page, 'Put out the fire');
+  await doStop(page);
   await expect(page.getByRole('button', { name: 'You did it!' })).toBeVisible();
 });
 
@@ -72,9 +72,34 @@ test('the plane lands at an airport', async ({ page }) => {
   await page.goto('/?debug');
   await openLevel(page, 'Airplane');
   await skipToStop(page);
-  await press(page, 'Let the people off');
+  await doStop(page);
   await press(page, 'Next');
   await expect(page.locator('.lives')).toContainText('Level 2');
+});
+
+test('the child walks the firefighter by touch, and aims the water', async ({ page }) => {
+  await noTilt(page);
+  await seed(page);
+  await page.goto('/?debug');
+  await openLevel(page);
+  await skipToStop(page);
+  await press(page, 'Control Firefighter');
+  type Job = { x: number; mode: string; index: number; aim: object | null };
+  const job = () => page.evaluate(() => ({ ...(window as unknown as { job: () => Job }).job() }));
+  const before = await job();
+  const { width, height } = page.viewportSize()!;
+  await page.touchscreen.tap(width * 0.7, height * 0.72);
+  await expect.poll(async () => (await job()).x - before.x).toBeGreaterThan(1);
+  await page.evaluate(() => Object.assign((window as unknown as { job: () => Job }).job(), { index: 1, mode: 'spray' }));
+  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.down();
+  await expect.poll(async () => (await job()).aim).not.toBeNull();
+  await page.mouse.up();
+  await expect.poll(async () => (await job()).aim).toBeNull();
+  await press(page, 'Stop');
+  await expect(page.getByRole('button', { name: 'Stopped' })).toBeVisible();
+  await press(page, 'Home');
+  await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
 });
 
 test('a locked level does not start', async ({ page }) => {

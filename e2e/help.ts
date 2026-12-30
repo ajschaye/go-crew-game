@@ -28,3 +28,35 @@ export async function skipToStop(page: Page): Promise<void> {
     d.traffic.cars = d.traffic.cars.filter((c) => c.meet < d.distance + 5);
   });
 }
+
+type Job = { mode: string; index: number; x: number; z: number; time: number; steps: { id: string; at: { x: number; z: number } }[]; fires: { x: number; y: number; life: number }[]; aim: { x: number; y: number } | null };
+const job = (page: Page) => page.evaluate(() => {
+  const j = (window as unknown as { job: () => Job | undefined }).job();
+  return j ? { mode: j.mode, index: j.index } : null;
+});
+
+/** Takes over the crew member and does every step of a stop. Puts them at each marker, then presses the real button. */
+export async function doStop(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Control/ }).tap();
+  for (;;) {
+    const now = await job(page);
+    if (!now || now.mode === 'done') return;
+    if (now.mode === 'walk') {
+      await page.evaluate(() => {
+        const j = (window as unknown as { job: () => Job }).job();
+        Object.assign(j, j.steps[j.index]!.at);
+      });
+      await page.locator('.act').tap();
+    } else {
+      await page.evaluate(() => {
+        const j = (window as unknown as { job: () => Job }).job();
+        // No need to watch people walk, or to wait for every flame.
+        if (j.mode === 'watch') j.time = 99;
+        for (const fire of j.fires.slice(1)) if (j.mode === 'spray') fire.life = 0;
+        const [fire] = j.fires;
+        if (j.mode === 'spray' && fire) j.aim = { x: fire.x, y: fire.y + 0.8 };
+      });
+      await page.waitForTimeout(100);
+    }
+  }
+}
