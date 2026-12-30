@@ -1,4 +1,5 @@
 import { sounds, speak } from './audio.ts';
+import type { Phrase } from './phrases.ts';
 
 type Props = { class?: string; label?: string; pressed?: boolean; disabled?: boolean };
 
@@ -14,17 +15,17 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
 }
 
 /** A button that says its words when tapped, then acts. */
-export function button(words: string, act: () => void, props: Props = {}, ...children: (Node | string)[]): HTMLButtonElement {
+export function button(words: Phrase, act: () => void, props: Props = {}, ...children: (Node | string)[]): HTMLButtonElement {
   const el = h('button', props, ...(children.length ? children : [words]));
   el.type = 'button';
   el.addEventListener('click', () => {
     sounds.tap();
-    speak(words);
+    void speak(words);
     act();
   });
   return el;
 }
 
-/** A heading that is read aloud when tapped. */
-export const heading = (words: string): HTMLElement =>
-  h('h1', {}, button(words, () => {}, { class: 'words' }, words, h('span', { class: 'speaker' }, '🔊')));
+/** A heading that is read aloud when tapped. `shown` can add to the words. */
+export const heading = (words: Phrase, shown: string = words): HTMLElement =>
+  h('h1', {}, button(words, () => {}, { class: 'words' }, shown, h('span', { class: 'speaker' }, '🔊')));

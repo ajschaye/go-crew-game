@@ -16,8 +16,11 @@ export type Settings = { feel: Feel; hits: Hits; timer: boolean; sound: boolean 
 export type Save = { players: [Player | null, Player | null]; settings: Settings };
 
 const KEY = 'go-crew.save';
-/** Saves from before version 2 hold the old default of 1 hit, which nobody chose, so it is not kept. */
-const VERSION = 2;
+/**
+ * Older saves hold defaults that nobody chose, so those are not kept: 1 hit before version 2, and gentle steering before
+ * version 3.
+ */
+const VERSION = 3;
 /** Where the tilt test kept its one setting. */
 const OLD_FEEL_KEY = 'go-crew.feel';
 
@@ -52,11 +55,13 @@ export function load(store: Store = localStorage): Save {
   }
   const players: unknown[] = Array.isArray(raw.players) ? raw.players : [];
   const s = fields(raw.settings);
-  const hits = raw.version === VERSION || s.hits !== 1 ? s.hits : undefined;
+  const version = typeof raw.version === 'number' ? raw.version : 1;
+  const hits = version < 2 && s.hits === 1 ? undefined : s.hits;
+  const feel = version < 3 && s.feel === 'gentle' ? undefined : s.feel;
   return {
     players: [readPlayer(players[0]), readPlayer(players[1])],
     settings: {
-      feel: isFeel(s.feel) ? s.feel : isFeel(oldFeel) ? oldFeel : 'gentle',
+      feel: isFeel(feel) ? feel : isFeel(oldFeel) && oldFeel !== 'gentle' ? oldFeel : 'medium',
       hits: HITS.find((h) => h === hits) ?? 3,
       timer: s.timer === true,
       sound: s.sound !== false,

@@ -3,8 +3,8 @@
 A 3D web game for kids. Drive a fire truck through big-city streets, or fly a plane between airports. Tilt the
 device to steer, collect what you need, then help people at each stop.
 
-**Status:** Stage 1 of [the plan](docs/PLAN.md). The home screen, players, levels and settings work. The levels are short
-stand-ins until Stage 2, and there is nothing to do at the end of them until Stage 3.
+**Status:** Stage 2 of [the plan](docs/PLAN.md). Both games have ten full levels with traffic, tanks and stops. The job at each
+stop is a single tap until Stage 3.
 
 ## Run it
 
@@ -32,8 +32,12 @@ on the Vercel site.
 - `src/skins.ts` names the two games, and `src/models.ts` holds their 3D shapes. The rest of the code treats both alike.
 - `src/save.ts` holds players, progress and settings, all saved on the device only.
 - `src/screens.ts` builds the menus, and `src/showroom.ts` draws the vehicles behind them.
-- `src/play.ts` runs one visit to a level. `src/drive.ts` holds its rules, and `src/scene.ts` draws it.
+- `src/levels.ts` holds the whole difficulty curve. After a change, run `npm test`, which drives every level.
+- `src/traffic.ts` lays out the traffic and tanks so that one lane is always open. `src/drive.ts` holds the other rules.
+- `src/play.ts` runs one visit to a level. `src/scene.ts` draws it, with the streets, sky and stops from `src/places.ts`.
+- `src/phrases.ts` lists everything the game says. After a change, run `scripts/voice.py` to record it again.
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). The voice clips in `public/voice` were made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a voice
+model under the Apache 2.0 licence. Three.js is under MIT.

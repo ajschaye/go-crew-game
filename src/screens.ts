@@ -1,5 +1,6 @@
 import { button, h, heading } from './dom.ts';
 import type { Feel } from './input/tilt.ts';
+import type { Phrase } from './phrases.ts';
 import { type Hits, isOpen, newPlayer, type Picture, PICTURES, type Player, type Save } from './save.ts';
 import { LEVELS, SKIN_IDS, SKINS, type SkinId } from './skins.ts';
 
@@ -60,7 +61,7 @@ export function levelScreen(player: Player, skin: SkinId, go: { play: (level: nu
     const open = isOpen(player, skin, level);
     const done = level <= player.done[skin];
     const state = done ? 'done' : open ? 'open' : 'locked';
-    return button(open ? `Level ${level}` : 'Locked', () => open && go.play(level),
+    return button(open ? (`Level ${level}` as Phrase) : 'Locked', () => open && go.play(level),
       { class: `level ${state}`, label: `Level ${level}, ${state}` }, String(level), h('small', {}, done ? '⭐' : open ? 'Go' : '🔒'));
   });
   return h('div', { class: 'levels' },

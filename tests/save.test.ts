@@ -6,7 +6,7 @@ const memory = (start: Record<string, string> = {}) => {
   const kept = new Map(Object.entries(start));
   return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
 };
-const DEFAULTS = { feel: 'gentle', hits: 3, timer: false, sound: true };
+const DEFAULTS = { feel: 'medium', hits: 3, timer: false, sound: true };
 
 describe('load', () => {
   it('starts empty with the default settings', () => {
@@ -43,6 +43,15 @@ describe('load', () => {
     save.settings.hits = 1;
     store(save, at);
     expect(load(at).settings.hits).toBe(1);
+  });
+
+  it('moves an old save from gentle to medium, but keeps gentle when it is chosen later', () => {
+    const at = memory({ 'go-crew.save': '{"version":2,"players":[],"settings":{"feel":"gentle","hits":1}}' });
+    const save = load(at);
+    expect(save.settings).toMatchObject({ feel: 'medium', hits: 1 });
+    save.settings.feel = 'gentle';
+    store(save, at);
+    expect(load(at).settings.feel).toBe('gentle');
   });
 
   it('works when the browser refuses storage', () => {

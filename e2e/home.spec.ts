@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openLevel, seed } from './help.ts';
+import { openLevel, seed, skipToStop } from './help.ts';
 
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).tap();
 /** Holds a button down for as long as a grown-up would. */
@@ -32,9 +32,11 @@ test('each child picks a picture and finds it again after a restart', async ({ p
 test('finishing a level opens the next one, for that game only, and it is saved', async ({ page }) => {
   await noTilt(page);
   await seed(page);
-  await page.goto('/');
+  await page.goto('/?debug');
   await openLevel(page);
-  await expect(page.getByRole('button', { name: 'You did it!' })).toBeVisible({ timeout: 50_000 });
+  await skipToStop(page);
+  await press(page, 'Put out the fire');
+  await expect(page.getByRole('button', { name: 'You did it!' })).toBeVisible();
   await press(page, 'Home');
   await expect(page.getByRole('button', { name: 'Level 1, done' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Level 2, open' })).toBeVisible();
@@ -48,6 +50,33 @@ test('finishing a level opens the next one, for that game only, and it is saved'
   await expect(page.getByRole('button', { name: 'Level 2, open' })).toBeVisible();
 });
 
+test('a level with two stops goes on after the first', async ({ page }) => {
+  await noTilt(page);
+  await seed(page, { done: 3 });
+  await page.goto('/?debug');
+  await openLevel(page, 'Fire Truck', 4);
+  await expect(page.locator('.goal')).toContainText('Stop 1 of 2');
+  await skipToStop(page);
+  await press(page, 'Help the people');
+  await expect(page.getByRole('button', { name: 'Good job!' })).toBeVisible();
+  await press(page, 'Go!');
+  await expect(page.locator('.goal')).toContainText('○○○○  Stop 2 of 2');
+  await skipToStop(page);
+  await press(page, 'Put out the fire');
+  await expect(page.getByRole('button', { name: 'You did it!' })).toBeVisible();
+});
+
+test('the plane lands at an airport', async ({ page }) => {
+  await noTilt(page);
+  await seed(page);
+  await page.goto('/?debug');
+  await openLevel(page, 'Airplane');
+  await skipToStop(page);
+  await press(page, 'Let the people off');
+  await press(page, 'Next');
+  await expect(page.locator('.lives')).toContainText('Level 2');
+});
+
 test('a locked level does not start', async ({ page }) => {
   await seed(page);
   await page.goto('/');
@@ -58,15 +87,16 @@ test('a locked level does not start', async ({ page }) => {
 
 test('one hit restarts the level when the setting says so', async ({ page }) => {
   await noTilt(page);
-  await seed(page, { settings: { hits: 1 } });
+  await seed(page, { done: 2, settings: { hits: 1 } });
   await page.goto('/');
-  await openLevel(page);
+  // Nobody steers, so this level hits a car within seconds.
+  await openLevel(page, 'Fire Truck', 3);
   await expect(page.getByRole('button', { name: 'Crash!' })).toBeVisible({ timeout: 30_000 });
   await press(page, 'Try again');
-  await expect(page.locator('.status')).toContainText('❤️');
+  await expect(page.locator('.lives')).toContainText('❤️');
   await press(page, 'Stop');
   await press(page, 'Home');
-  await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Level 3, open' })).toBeVisible();
 });
 
 test('a quick tap does not open the grown-up settings, and holding does', async ({ page }) => {
@@ -75,7 +105,7 @@ test('a quick tap does not open the grown-up settings, and holding does', async 
   await page.waitForTimeout(1300);
   await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();
   await hold(page, 1500);
-  await expect(page.getByRole('button', { name: 'Gentle' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Medium' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: '3 hits' })).toHaveAttribute('aria-pressed', 'true');
   await press(page, 'Quick');
   await press(page, '1 hit');
@@ -96,22 +126,28 @@ test('erasing a player asks twice', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();
 });
 
-test('words are read aloud when tapped, and not when sound is off', async ({ page }) => {
+test('words are read aloud from recordings when tapped, and not when sound is off', async ({ page }) => {
   await page.addInitScript(() => {
-    const said: string[] = [];
+    const said: number[] = [];
     Object.assign(window, { said });
-    speechSynthesis.speak = (line) => { said.push(line.text); };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...when) {
+      said.push(this.buffer!.duration);
+      start.apply(this, when);
+    };
   });
   await seed(page);
   await page.goto('/');
-  const said = () => page.evaluate(() => (window as unknown as { said: string[] }).said);
+  const said = () => page.evaluate(() => (window as unknown as { said: number[] }).said);
   await page.getByRole('button', { name: 'Who is playing?' }).tap();
-  expect(await said()).toEqual(['Who is playing?']);
+  await expect.poll(async () => (await said()).length).toBe(1);
+  expect((await said())[0]).toBeGreaterThan(0.5);
   await hold(page, 1500);
   await page.getByRole('group', { name: 'Sound' }).getByRole('button', { name: 'Off' }).tap();
   await press(page, 'Back');
   await page.getByRole('button', { name: 'Who is playing?' }).tap();
-  expect(await said()).toEqual(['Who is playing?']);
+  await page.waitForTimeout(500);
+  expect(await said()).toHaveLength(1);
 });
 
 for (const [name, size] of Object.entries({

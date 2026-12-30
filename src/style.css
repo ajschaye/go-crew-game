@@ -85,6 +85,13 @@ header h1 .words { background: var(--paper); padding: 6px 22px; }
 
 .hud { display: flex; align-items: start; justify-content: space-between; }
 .status { background: #ffffffd9; border-radius: 14px; padding: 11px 16px; white-space: pre; }
+.goal { letter-spacing: 1px; }
+.panel.low { align-self: end; justify-self: start; }
+.panel .words { background: none; }
+/* A ring that grows around the button. The button itself stays still, so it is easy to tap. */
+@keyframes ready { 0% { box-shadow: 0 0 0 0 #ffb300; } 80%, 100% { box-shadow: 0 0 0 16px #ffb30000; } }
+.level.open { animation: ready 1.4s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .level.open { animation: none; } }
 .notice {
   position: fixed; top: 84px; left: 50%; translate: -50%; margin: 0; width: max-content; max-width: 90vw;
   background: #ffffffe6; border-radius: 14px; padding: 11px 18px; pointer-events: none;

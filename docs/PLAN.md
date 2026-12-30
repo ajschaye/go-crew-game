@@ -11,7 +11,7 @@
 | Skins | Fire truck and airplane, on one shared engine |
 | Levels | 10 per skin, each harder than the last |
 | Look | Realistic, age appropriate, no blood |
-| Reading | Very basic words in both skins. Tapping a word reads it aloud, so the 5-year-old can play too. |
+| Reading | Very basic words in both skins. Tapping a word reads it aloud in a recorded, natural voice, so the 5-year-old can play too. |
 | Site and repo | `go-crew-game.vercel.app`, `ajschaye/go-crew-game`, private |
 
 ## One engine, two skins
@@ -50,22 +50,24 @@ The player walks freely, with a thumb control. A glowing marker shows the next s
 - **Airport:** park, open the door, help passengers off, unload luggage. If another stop follows, new passengers and
   their luggage board before takeoff. At the last stop everyone gets off.
 
-## Levels (starting numbers, to tune with the kids)
+## Levels
 
-| Level | Stops | Tanks per leg | What is new |
-|---|---|---|---|
-| 1 | 1 | 3 | Steering, wide gaps. Fire, or first airport |
-| 2 | 1 | 4 | Slow traffic. Crash, or luggage |
-| 3 | 1 | 5 | Stuck traffic and narrower gaps |
-| 4 | 2 | 4 | First level with two stops; passengers board as well |
-| 5 | 2 | 5 | Traffic that changes lanes |
-| 6 | 2 | 6 | Night |
-| 7 | 2 | 6 | Rain or cloud |
-| 8 | 3 | 6 | Three stops |
-| 9 | 3 | 7 | Faster, with heavy traffic |
-| 10 | 3 | 8 | Everything together, with a big finish |
+The numbers are in `src/levels.ts`. The time is for a drive that misses no tanks.
 
-Every course is checked by a test that proves there is always a gap wide enough to pass.
+| Level | Stops | Tanks per leg | Weather | What is new | Time |
+|---|---|---|---|---|---|
+| 1 | 1 | 3 | Day | Most traffic pulls over | 26 s |
+| 2 | 1 | 4 | Day | More traffic | 27 s |
+| 3 | 1 | 5 | Day | Stuck vehicles in the outer lanes | 28 s |
+| 4 | 2 | 4 | Day | Two stops | 50 s |
+| 5 | 2 | 5 | Day | Vehicles that change lanes | 53 s |
+| 6 | 2 | 6 | Night | Night | 55 s |
+| 7 | 2 | 6 | Rain | Rain | 53 s |
+| 8 | 3 | 6 | Day | Three stops | 78 s |
+| 9 | 3 | 7 | Rain | Heavy traffic | 80 s |
+| 10 | 3 | 8 | Night | Everything together | 81 s |
+
+A test drives every course without a hit, moving across the road slowly enough for a child to copy.
 
 ## Controls on iPad and iPhone
 
@@ -76,7 +78,7 @@ Every course is checked by a test that proves there is always a gap wide enough 
   works out which edge is the bottom from gravity instead.
 - Tilt sets a place across the road, so a level device brings the vehicle back to the middle.
 - The game sets "straight ahead" from how the device is held at the start of each level. The grown-up settings
-  offer Gentle (the default), Medium and Quick steering, and the choice is saved on the device.
+  offer Gentle, Medium (the default) and Quick steering, and the choice is saved on the device.
 - If tilt is refused or missing, holding the left or right side of the screen steers instead.
 - The iPhone Duo folds. The game is laid out for the inner screen only. Folding it in the middle of a level pauses
   the game.
@@ -90,8 +92,8 @@ Done when it works on the real iPad mini and iPhone Duo.
 progress, and parent settings for hits, timer, sound and tilt.
 Done when a skin and level can be picked and progress survives a restart.
 
-**Stage 2: Driving and flying.** Chase camera, tilt, traffic, tanks, hits and restart, stops. Plain boxes first, then
-Blender models once it is fun.
+**Stage 2: Driving and flying.** Chase camera, tilt, traffic, tanks, hits and restart, stops. Shapes made in code
+first, then Blender models once it is fun.
 Done when all 10 courses can be finished in both skins, with a placeholder at each stop.
 
 **Stage 3: Arrival scenes.** Fire, crash and airport, with sound, basic words and celebrations.

@@ -48,7 +48,7 @@ test('turning left and right again and again always moves the truck, and level b
   await sensor(page);
   await wheel(page, 6);
   await openLevel(page);
-  await expect(page.locator('.notice')).toHaveText('GO!');
+  await expect(page.locator('.notice')).toHaveText('Get the water!');
   await near(page, 0);
   for (let n = 0; n < 3; n++) {
     await wheel(page, 45);
@@ -66,7 +66,7 @@ test('rocking the screen forward and back does not steer', async ({ page }) => {
   await page.goto('/');
   await sensor(page);
   await openLevel(page);
-  await expect(page.locator('.notice')).toHaveText('GO!');
+  await expect(page.locator('.notice')).toHaveText('Get the water!');
   for (const degrees of [20, 80, 35]) {
     await pitch(page, degrees);
     await page.waitForTimeout(600);
@@ -83,7 +83,7 @@ test('a flat device is asked to be lifted before the drive starts', async ({ pag
   await openLevel(page);
   await expect(page.locator('.notice')).toContainText('Lift the screen');
   await pitch(page, 50);
-  await expect(page.locator('.notice')).toHaveText('GO!');
+  await expect(page.locator('.notice')).toHaveText('Get the water!');
   await wheel(page, 40);
   await near(page, 5);
 });
@@ -138,11 +138,11 @@ test('turning or folding the screen pauses, and GO sets straight ahead again', a
   await page.goto('/');
   await sensor(page);
   await openLevel(page);
-  await expect(page.locator('.notice')).toHaveText('GO!');
+  await expect(page.locator('.notice')).toHaveText('Get the water!');
   await page.setViewportSize({ width: 700, height: 1000 });
   await expect(page.getByRole('button', { name: 'Stopped' })).toBeVisible();
   await wheel(page, 15);
-  await page.getByRole('button', { name: 'Go', exact: true }).tap();
+  await page.getByRole('button', { name: 'Go!', exact: true }).tap();
   await expect(page.locator('.notice')).toHaveText('GO!');
   await near(page, 0);
 });

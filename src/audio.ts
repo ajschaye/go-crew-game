@@ -1,30 +1,69 @@
-/** Speech and short sounds. All of it is made by the browser, so there are no sound files. */
+/** The recorded voice, and short sounds made in code. */
+import { clipName, type Phrase, PHRASES } from './phrases.ts';
+
 let on = true;
 let context: AudioContext | undefined;
+let speaking: AudioBufferSourceNode | undefined;
+let latest: Phrase | undefined;
+const clips = new Map<Phrase, Promise<AudioBuffer | null>>();
+
+function ready(): AudioContext {
+  if (!context) {
+    // Without this an iPhone or iPad in silent mode plays nothing.
+    const { audioSession } = navigator as { audioSession?: { type: string } };
+    if (audioSession) audioSession.type = 'playback';
+    context = new AudioContext();
+  }
+  if (context.state !== 'running') void context.resume();
+  return context;
+}
+
+function clip(phrase: Phrase): Promise<AudioBuffer | null> {
+  let found = clips.get(phrase);
+  if (!found) {
+    found = fetch(`/voice/${clipName(phrase)}.mp3`)
+      .then(async (r) => (r.ok ? ready().decodeAudioData(await r.arrayBuffer()) : null))
+      .catch(() => null);
+    // A failed download may work next time.
+    void found.then((sound) => sound ?? clips.delete(phrase));
+    clips.set(phrase, found);
+  }
+  return found;
+}
+
+/** Fetches every clip after the first tap, so later words come at once. */
+export function loadVoice(): void {
+  ready();
+  for (const phrase of PHRASES) void clip(phrase);
+}
 
 export function setSound(value: boolean): void {
   on = value;
-  if (!on) globalThis.speechSynthesis?.cancel();
+  if (!on) speaking?.stop();
 }
 
-/** Reads words aloud. The first call on a page has to come from a tap, or iOS stays silent. */
-export function speak(words: string): void {
-  const voice = globalThis.speechSynthesis;
-  if (!on || !voice) return;
-  voice.cancel();
-  const line = new SpeechSynthesisUtterance(words);
-  line.lang = 'en-US';
-  line.rate = 0.9;
-  voice.speak(line);
+/** Says a phrase, cutting off the one before. The first call on a page has to come from a tap, or iOS stays silent. */
+export async function speak(phrase: Phrase): Promise<void> {
+  if (!on) return;
+  const ctx = ready();
+  latest = phrase;
+  const sound = await clip(phrase);
+  if (!sound || !on || latest !== phrase) return;
+  speaking?.stop();
+  speaking = new AudioBufferSourceNode(ctx, { buffer: sound });
+  speaking.connect(ctx.destination);
+  speaking.start();
 }
 
-function note(pitch: number, start: number, length: number, shape: OscillatorType): void {
-  const ctx = (context ??= new AudioContext());
-  if (ctx.state !== 'running') void ctx.resume();
+function note(pitch: number, start: number, length: number, shape: OscillatorType, loud = 0.14, bendTo = pitch): void {
+  if (!on) return;
+  const ctx = ready();
   const from = ctx.currentTime + start;
   const tone = new OscillatorNode(ctx, { type: shape, frequency: pitch });
-  const volume = new GainNode(ctx, { gain: 0.16 });
-  volume.gain.setValueAtTime(0.16, from);
+  tone.frequency.setValueAtTime(pitch, from);
+  tone.frequency.linearRampToValueAtTime(bendTo, from + length * 0.8);
+  const volume = new GainNode(ctx, { gain: 0 });
+  volume.gain.setValueAtTime(loud, from);
   volume.gain.exponentialRampToValueAtTime(0.001, from + length);
   tone.connect(volume).connect(ctx.destination);
   tone.start(from);
@@ -32,7 +71,13 @@ function note(pitch: number, start: number, length: number, shape: OscillatorTyp
 }
 
 export const sounds = {
-  tap: () => on && note(520, 0, 0.08, 'sine'),
-  bump: () => on && note(110, 0, 0.3, 'square'),
-  win: () => on && [523, 659, 784, 1047].forEach((pitch, i) => note(pitch, i * 0.13, 0.35, 'triangle')),
+  tap: () => note(520, 0, 0.08, 'sine'),
+  bump: () => note(120, 0, 0.35, 'square', 0.14, 50),
+  tank: () => [660, 990].forEach((pitch, i) => note(pitch, i * 0.07, 0.22, 'triangle')),
+  win: () => [523, 659, 784, 1047].forEach((pitch, i) => note(pitch, i * 0.13, 0.35, 'triangle')),
+  siren: () => [0, 1, 2].forEach((i) => {
+    note(620, i * 0.8, 0.45, 'triangle', 0.06, 980);
+    note(980, i * 0.8 + 0.4, 0.45, 'triangle', 0.06, 620);
+  }),
+  chime: () => [784, 622].forEach((pitch, i) => note(pitch, i * 0.35, 0.8, 'sine', 0.1)),
 };
