@@ -59,9 +59,15 @@ function harder(l: Level): Level {
   };
 }
 
+/** Half as much traffic again, for the airplane, which is the harder of the two to steer. */
+function busier(l: Level): Level {
+  const { slow = 0, stuck = 0 } = l.mix;
+  return { ...l, tanks: l.tanks + 1, speed: l.speed * 1.1, rest: l.rest * 0.75, crowd: Math.min(0.92, l.crowd * 1.125), mix: { ...l.mix, slow: slow + 1, stuck: stuck + 1 } };
+}
+
 export function levelFor(skin: 'truck' | 'plane', mode: Mode, number: number): Level {
   const base = LEVEL_LIST[number - 1]!;
-  if (mode === 'hard') return harder(base);
+  if (mode === 'hard') return skin === 'plane' ? busier(base) : harder(base);
   return skin === 'plane' ? gentler(base) : base;
 }
 

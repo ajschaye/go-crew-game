@@ -64,7 +64,7 @@ describe('steering', () => {
 });
 
 const COURSES = Array.from({ length: LEVELS }, (_, n) => n + 1).flatMap((level) => [
-  ['truck', 'easy', level], ['plane', 'easy', level], ['truck', 'hard', level],
+  ['truck', 'easy', level], ['plane', 'easy', level], ['truck', 'hard', level], ['plane', 'hard', level],
 ] as const);
 describe.each(COURSES)('%s, %s, level %i', (skin, mode, level) => {
   const start = () => newDrive(level, 1, levelFor(skin, mode, level));
@@ -76,7 +76,7 @@ describe.each(COURSES)('%s, %s, level %i', (skin, mode, level) => {
   });
 
   // In gentle flying a straight line may get through by luck, and that is fine.
-  it.skipIf(skin === 'plane')('has enough in the way that driving straight on hits something', () => {
+  it.skipIf(skin === 'plane' && mode === 'easy')('has enough in the way that driving straight on hits something', () => {
     const d = start();
     while (d.time < 60 && d.phase === 'moving') step(d, place(0), DT);
     expect(d.hits).toBeGreaterThan(0);
@@ -91,10 +91,13 @@ describe.each(COURSES)('%s, %s, level %i', (skin, mode, level) => {
   });
 });
 
-it('easy flying has about a third less in the way than before, and hard mode about twice as much', () => {
+it('easy flying has about a third less in the way than before, and hard mode half as much again, or twice as much in the truck', () => {
   LEVEL_LIST.forEach((base, n) => {
     const easy = traffic(levelFor('plane', 'easy', n + 1)) / traffic(base);
     const hard = traffic(levelFor('truck', 'hard', n + 1)) / traffic(base);
+    const hardPlane = traffic(levelFor('plane', 'hard', n + 1)) / traffic(base);
+    expect(hardPlane).toBeGreaterThan(1.4);
+    expect(hardPlane).toBeLessThan(1.6);
     expect(easy).toBeGreaterThan(0.6);
     expect(easy).toBeLessThan(0.72);
     expect(hard).toBeGreaterThan(1.75);

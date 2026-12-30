@@ -48,7 +48,7 @@ airplane a little too hard, so the two games start from different places.
 | | Easy | Hard |
 |---|---|---|
 | Fire truck | The first version | About twice as much traffic, a quicker pace, and more that is slow, stuck or cuts across. A flame that is not quite out grows back. |
-| Airplane | About a third less traffic than the first version, and a slower pace | The same as the fire truck |
+| Airplane | About a third less traffic than the first version, and a slower pace | About half as much traffic again as the first version, and a slightly quicker pace |
 
 ## Little kids
 
