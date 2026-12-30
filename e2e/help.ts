@@ -1,16 +1,16 @@
 import type { Page } from '@playwright/test';
 
 /** Starts with one player who never has to restart, unless a test asks for something else. */
-export const seed = (page: Page, { done = 0, settings = {} }: { done?: number; settings?: object } = {}) =>
-  page.addInitScript(([d, s]) => {
+export const seed = (page: Page, { done = 0, settings = {}, mode = 'easy' }: { done?: number; settings?: object; mode?: string } = {}) =>
+  page.addInitScript(([d, s, m]) => {
     // Only the first load, so a test can check what the game itself saved.
     if (localStorage.getItem('go-crew.save')) return;
     localStorage.setItem('go-crew.save', JSON.stringify({
       version: 3,
-      players: [{ picture: 'dog', done: { truck: d, plane: 0 } }, null],
-      settings: { feel: 'gentle', hits: 0, timer: false, sound: true, ...(s as object) },
+      players: [{ picture: 'dog', mode: m, done: { truck: d, plane: 0 } }, null],
+      settings: { feel: 'gentle', hits: 0, timer: false, sound: true, seenSetup: true, ...(s as object) },
     }));
-  }, [done, settings] as const);
+  }, [done, settings, mode] as const);
 
 export async function openLevel(page: Page, game = 'Fire Truck', level = 1): Promise<void> {
   await page.getByRole('button', { name: 'Player 1, dog' }).tap();

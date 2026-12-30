@@ -1,18 +1,21 @@
 /** The scene at a stop, where the child walks a crew member around. The rules are in job.ts. */
 import {
   CatmullRomCurve3, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PerspectiveCamera, Plane, PointLight, Raycaster,
-  RingGeometry, Scene, TorusGeometry, TubeGeometry, Vector2, Vector3, type WebGLRenderer, ConeGeometry, BoxGeometry, type Object3D,
+  RingGeometry, Scene, TubeGeometry, Vector2, Vector3, type WebGLRenderer, ConeGeometry, BoxGeometry, type Object3D,
 } from 'three';
 import type { PersonName } from './assets.ts';
 import { vehicle } from './assets.ts';
 import { bake } from './bake.ts';
 import { sounds } from './audio.ts';
 import { Flame, Smoke, Water } from './effects.ts';
-import { current, howManyPeople, isNear, type Job, newJob, type Spot, stepJob } from './job.ts';
+import { airTank, baggageCar, BeltLoader, cutters, firstAidBag, hoseRoll, straps, suitcase, trolley, tubeAt } from './gear.ts';
+import { BUCKET, current, howManyPeople, isNear, type Job, newJob, type Spot, type Step, type StepId, stepJob } from './job.ts';
+import { Ladder } from './ladder.ts';
 import type { Weather } from './levels.ts';
 import { box, paint, VEHICLES } from './models.ts';
 import { Person } from './person.ts';
-import { building, cones, ground, hydrant, shopGlass, streetLamp, terminal, trees } from './places.ts';
+import type { Speaker } from './phrases.ts';
+import { building, cones, ground, hydrant, jetBridge, shopGlass, streetLamp, terminal, trees } from './places.ts';
 import { disposeScene, withoutShadows } from './scene.ts';
 import type { SkinId, StopKind } from './skins.ts';
 import { lightUp, useSky } from './sky.ts';
@@ -26,6 +29,13 @@ const PLANE_SIZE = 2.15;
 const PLANE_Z = -3;
 const DOOR = { x: -7.82, y: 3.12, z: -1.35 };
 const STAIR_END = 3.3;
+/** Where the pump and the ladder controls are, on the near side of the truck. */
+const PUMP = { x: -9.55, z: -0.35 };
+const CONTROLS = { x: -5.3, z: -0.3 };
+const CONES = [[-2.6, 0.6], [0.2, 0.9], [5.9, 0.7], [7.4, -1.2]] as const;
+/** How far a thumb moves for full speed. */
+const STICK = 46;
+const BAGS = [['#8c2f39', '#2c5f7c', '#3c3f45'], ['#b0752a', '#3f6b4a', '#5b3f86']] as const;
 const FOLK: PersonName[] = ['grandma', 'man', 'girl', 'woman', 'grandpa', 'boy'];
 
 export class Arrival {
@@ -33,6 +43,15 @@ export class Arrival {
   private scene = new Scene();
   private camera = new PerspectiveCamera(46, 1, 0.1, 300);
   private crew: Person;
+  /** The helper who looks after themselves: a second firefighter, or the one who loads bags. */
+  private partner: Person;
+  /** The step that the partner is working on. */
+  private seen = -1;
+  private ladder: Ladder | null = null;
+  private balcony: Vector3 | null = null;
+  /** For a child who walks with a thumb instead of tapping: where the thumb went down, and how far it has moved. */
+  stick: { x: number; y: number; dx: number; dy: number } | null = null;
+  private thumb: boolean;
   private people: Person[] = [];
   private friend: Person | null = null;
   private follows = false;
@@ -52,17 +71,20 @@ export class Arrival {
   /** Set while the child is in control. */
   active = false;
 
-  constructor(skin: SkinId, kind: StopKind, level: number, last: boolean, weather: Weather, canvas: HTMLCanvasElement) {
-    this.job = newJob(kind, level, last);
+  constructor(skin: SkinId, kind: StopKind, level: number, last: boolean, weather: Weather, canvas: HTMLCanvasElement, { hard = false, thumb = false } = {}) {
+    this.job = newJob(kind, level, last, hard);
+    this.thumb = thumb;
     this.canvas = canvas;
     this.weather = weather;
     this.level = level;
     const sun = lightUp(this.scene, weather, { side: 17, ahead: 20, behind: 16 }, 170);
     if (kind === 'airport') sun.position.x = -4;
     this.crew = new Person(skin === 'truck' ? 'firefighter' : 'crew', this.job.x, this.job.z, 0.6);
-    this.crew.speed = 0;
+    this.crew.own = false;
+    this.partner = kind === 'airport' ? new Person('loader', -3.9, 2.4, 0) : new Person('partner', -3.6, 1.6, -0.9);
+    this.partner.speed = 2.7;
     this.marker = makeMarker();
-    this.scene.add(this.crew, this.marker);
+    this.scene.add(this.crew, this.partner, this.marker);
     if (kind === 'airport') this.airport();
     else this.street(kind);
     this.listen();
@@ -74,12 +96,21 @@ export class Arrival {
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
       this.touching = e.pointerId;
-      this.point(e);
+      if (this.thumb && this.job.mode !== 'spray') this.stick = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+      else this.point(e);
     }, { signal });
-    canvas.addEventListener('pointermove', (e) => this.touching === e.pointerId && this.active && this.point(e), { signal });
+    canvas.addEventListener('pointermove', (e) => {
+      if (this.touching !== e.pointerId || !this.active) return;
+      const { stick } = this;
+      if (!stick) return this.point(e);
+      const [dx, dy] = [e.clientX - stick.x, e.clientY - stick.y];
+      const size = Math.max(STICK, Math.hypot(dx, dy));
+      Object.assign(stick, { dx: (dx / size) * STICK, dy: (dy / size) * STICK });
+    }, { signal });
     for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, (e) => {
       if (this.touching !== e.pointerId) return;
       this.touching = null;
+      this.stick = null;
       if (this.job.mode === 'spray') this.job.aim = null;
     }, { signal });
     addEventListener('keydown', (e) => this.keys.add(e.code), { signal });
@@ -102,6 +133,8 @@ export class Arrival {
   }
 
   private pushed(): Spot | null {
+    const { stick } = this;
+    if (stick) return Math.hypot(stick.dx, stick.dy) > STICK * 0.25 ? { x: stick.dx, z: stick.dy } : null;
     const held = (...codes: string[]) => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
     const x = held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA');
     const z = held('ArrowDown', 'KeyS') - held('ArrowUp', 'KeyW');
@@ -120,18 +153,29 @@ export class Arrival {
       const step = current(job);
       const count = job.count;
       const done = stepJob(job, dt, push);
-      if (working && job.count > count && step?.id === 'bags') this.moveBag(job.count - 1);
+      if (working && job.count > count && step?.id === 'bags') this.bagToCart(job.count - 1);
+      if (working && job.count > count && step?.id === 'load') this.bagToBelt(job.count - 1);
       if (done) this.finished(done);
       this.work(seconds);
     }
-    crew.position.set(job.x, 0, job.z);
-    if (job.moving) crew.face = job.face;
+    if (!this.active) this.stick = null;
+    this.ladder?.update(dt);
     const step = current(job);
+    if (this.active && this.seen !== job.index) {
+      this.seen = job.index;
+      if (step) this.help(step);
+    }
+    const aboard = this.aboard();
+    if (aboard) crew.position.copy(this.ladder!.standAt(-1));
+    else crew.position.set(job.x, 0, job.z);
+    if (job.moving) crew.face = job.face;
+    if (aboard && job.mode !== 'act') crew.face = step?.id === 'save' && job.mode === 'watch' ? 0.4 : Math.PI;
     if (job.mode === 'act' && step) this.faceWork(step.id);
     if (job.mode === 'spray') crew.face = job.aim ? Math.atan2(job.aim.x - job.x, WALL_Z - job.z) : Math.PI;
-    crew.play(job.moving ? 'run' : job.mode === 'act' ? (step!.id === 'aid' ? 'kneel' : step!.id === 'bags' ? 'lift' : 'use') : job.mode === 'spray' ? 'hold' : 'idle', job.moving ? 1.05 : 1);
+    crew.play(job.moving ? 'run' : job.mode === 'act' ? (step!.id === 'aid' ? 'kneel' : step!.id === 'bags' || step!.id === 'load' ? 'lift' : 'use') : job.mode === 'spray' ? 'hold' : 'idle', job.moving ? 1.05 : 1);
     crew.update(dt);
     if (this.friend && this.follows) this.follow(this.friend);
+    this.partner.update(dt);
     for (const p of this.people) p.update(dt);
     if (this.friend) this.friend.update(dt);
     for (const update of this.updates) update(seconds, dt);
@@ -150,6 +194,35 @@ export class Arrival {
     renderer.render(this.scene, this.camera);
   }
 
+  /** True from the moment the crew member steps into the bucket until it is down again. */
+  private aboard(): boolean {
+    const step = current(this.job);
+    return !!this.ladder && (!!step?.aboard || (step?.id === 'bucket' && this.job.mode === 'watch'));
+  }
+
+  /** The head of whoever speaks, in pixels from the corner of the picture. Null when that is behind the camera. */
+  headOf(who: Speaker): { x: number; y: number } | null {
+    const one = this.speaker(who);
+    const at = one ? one.getWorldPosition(new Vector3()) : new Vector3(3, -0.3, -2.4);
+    at.y += 1.85;
+    const seen = at.project(this.camera);
+    if (seen.z > 1) return null;
+    return { x: ((seen.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - seen.y) / 2) * this.canvas.clientHeight };
+  }
+
+  /** Makes them move their hands while they speak. */
+  talk(who: Speaker, seconds: number): void {
+    const one = this.speaker(who);
+    if (one) one.talking = seconds;
+  }
+
+  private speaker(who: Speaker): Person | null {
+    if (who === 'hero' || who === 'crew') return this.crew;
+    if (who === 'partner' || who === 'loader') return this.partner;
+    if (who === 'pilot') return this.pilot;
+    return this.friend;
+  }
+
   private aimCamera(dt: number, aspect: number): void {
     const { job } = this;
     const [eye, look] = [new Vector3(), new Vector3()];
@@ -158,10 +231,18 @@ export class Arrival {
     if (job.mode === 'spray') {
       eye.set(2.6, 3.2, 8.4 * back);
       look.set(3.2, 6.5, WALL_Z);
+    } else if (this.aboard()) {
+      const { x, y, z } = this.ladder!.bucket.position.clone().applyMatrix4(this.truck!.matrixWorld);
+      // Near the bucket when somebody has to be helped, and further back to see the ladder work.
+      const close = current(job)?.id === 'save' && job.mode !== 'watch';
+      eye.set(x + (close ? 1.8 : 3.4), y * 0.7 + (close ? 3 : 2.6), z + (close ? 6 : 11) * back);
+      look.set(x + (close ? 0.2 : -1.2), y * 0.85 + 0.9, z - 1);
     } else if (job.kind === 'airport') {
       const watching = job.mode === 'watch';
-      eye.set((watching ? -9.5 : job.x * 0.75 - 2.2), watching ? 3.6 : 4.1, (watching ? 13.5 : job.z + 8.2) * back);
-      look.set(watching ? -9.2 : job.x * 0.85 - 1, 1.7, watching ? 0 : job.z - 3);
+      // Follow the baggage car while it fetches more bags.
+      const car = watching && current(job)?.id === 'bags' ? 7 : 0;
+      eye.set((watching ? -9.5 + car : job.x * 0.75 - 2.2), watching ? 3.6 : 4.1, (watching ? 13.5 : job.z + 8.2) * back);
+      look.set(watching ? -9.2 + car * 1.3 : job.x * 0.85 - 1, 1.7, watching ? 0 : job.z - 3);
     } else {
       eye.set(job.x * 0.72, 4.1, job.z + 8.3 * back);
       look.set(job.x * 0.82 + 0.5, 1.75, job.z - 3.4);
@@ -188,13 +269,72 @@ export class Arrival {
     else sounds.cut();
   }
 
-  private faceWork(id: string): void {
-    const at: Record<string, [number, number]> = {
-      hose: [-6, -2], tool: [-6, -2], aid: [SEAT.x, SEAT.z], seat: [SEAT.x, SEAT.z], help: this.job.kind === 'fire' ? [0.4, WALL_Z] : [2.9, -3],
-      door: [2.9, -3], off: [DOOR.x, 1], close: [DOOR.x, 1], on: [-16, 3], bags: [-5, -3],
+  private faceWork(id: StepId): void {
+    const compartment: [number, number] = [-8.35, -2];
+    const at: Partial<Record<StepId, [number, number]>> = {
+      open: compartment, hose: compartment, tool: compartment, tank: compartment, aid: [SEAT.x, SEAT.z], seat: [SEAT.x, SEAT.z], help: [2.9, -3], door: [2.9, -3],
+      bucket: [BUCKET.x, BUCKET.z], save: [-1.25, WALL_Z], off: [DOOR.x, 1], close: [DOOR.x, 1], on: [-16, 3], ramp: [-5, 0], bags: [-5, 0], load: [-5, 0],
     };
     const [x, z] = at[id] ?? [this.job.x, -9];
-    this.crew.face = Math.atan2(x - this.job.x, z - this.job.z);
+    this.crew.face = Math.atan2(x - this.crew.position.x, z - this.crew.position.z);
+  }
+
+  /** What the partner does while the child has a step to do. They always do a part of the same work. */
+  private help(step: Step): void {
+    const { partner } = this;
+    const to = (path: Spot[], move?: string, face?: number) => partner.go(path, move, face);
+    const up = Math.PI;
+    switch (step.id) {
+      case 'open': to([{ x: -6.7, z: 0.6 }], 'idle', -2.1); break;
+      case 'hose': to([{ x: -9.9, z: 0.9 }, PUMP], 'use', up); break;
+      case 'spray': to([{ x: -7, z: 1 }, { x: 0.9, z: -0.7 }], 'hold', 2.75); break;
+      case 'tool': this.bringCones(); break;
+      case 'door': to([{ x: 5.4, z: -0.5 }], 'idle', -2.6); break;
+      case 'help': to([{ x: 4.3, z: -0.7 }], 'use', -2.7); break;
+      case 'tank':
+        to([{ x: -2, z: 0.6 }, CONTROLS], 'use', up);
+        this.ladder?.moveTo(new Vector3(BUCKET.x, 0.1, BUCKET.z));
+        break;
+      case 'bucket': to([CONTROLS], 'use', up); break;
+      case 'seat':
+        this.bringFirstAid();
+        this.ladder?.fold();
+        break;
+      case 'off': to([{ x: -3.9, z: 2.4 }], 'idle', 0); break;
+      case 'ramp': case 'bags': case 'load': to([{ x: -3.9, z: 2 }], 'use', -Math.PI / 2); break;
+      case 'on': to([{ x: -3.9, z: 5.6 }, { x: -10.6, z: 5.9 }], 'idle', 2.4); break;
+      case 'close': to([{ x: -9.4, z: 4.8 }], 'idle', 2.2); break;
+    }
+  }
+
+  private bringCones(): void {
+    const { partner } = this;
+    partner.go([...CONES.map(([x, z]) => ({ x: x - 0.4, z: z + 0.6 })), { x: 5.4, z: -0.4 }], 'idle', -2.6);
+    CONES.forEach(([x, z], n) => {
+      const cone = cones([[0, 0]]);
+      cone.position.set(x, 0, z);
+      cone.visible = false;
+      this.scene.add(cone);
+      this.updates.push(() => {
+        if (partner.path.length < CONES.length + 1 - n) cone.visible = true;
+      });
+    });
+  }
+
+  private bringFirstAid(): void {
+    const { partner } = this;
+    const bag = firstAidBag();
+    const hand = partner.hand('L');
+    bag.position.set(0, 0.16, 0);
+    bag.rotation.x = Math.PI;
+    hand.add(bag);
+    partner.go([{ x: -2.4, z: 0 }, { x: -3.3, z: -3 }], 'kneel', -0.9);
+    this.updates.push(() => {
+      if (partner.path.length || !bag.parent || bag.parent === this.scene) return;
+      this.scene.add(bag);
+      bag.position.set(-3.75, 0, -2.75);
+      bag.rotation.set(0, 0.6, 0);
+    });
   }
 
   private follow(friend: Person): void {
@@ -216,25 +356,84 @@ export class Arrival {
 
   /** What changes in the scene when a step is done. */
   private finished(id: string): void {
-    sounds.tank();
+    if (id !== 'aid') sounds.tank();
     switch (id) {
+      case 'open': return;
       case 'hose': return this.takeHose();
       case 'tool': return this.takeTool();
+      case 'tank': return this.wearTank();
+      case 'bucket':
+        this.ladder?.moveTo(new Vector3(this.balcony!.x, this.balcony!.y, this.balcony!.z + 1.55));
+        return;
+      case 'save': return this.comeDown();
       case 'spray':
         for (const f of this.flames) f.life = 0;
         this.dropTools();
-        if (current(this.job)?.id === 'help') this.meetFriend('woman', { x: 0.4, z: WALL_Z + 0.4 }, { x: 0.4, z: -6.6 });
         return;
       case 'door': return this.dropTools();
       case 'help':
         if (!this.friend) this.meetFriend('man', { x: 2.7, z: -1.75 }, { x: 2.2, z: -0.9 });
         this.follows = true;
         return;
-      case 'seat': return this.sitDown();
+      case 'seat':
+        this.takeOffTank();
+        return this.sitDown();
       case 'aid': return this.bandage();
-      case 'off': return this.getOff();
+      case 'off':
+        sounds.chime();
+        return this.getOff();
+      case 'ramp': return this.bagsDown();
+      case 'bags':
+        if (this.job.steps.some((s) => s.id === 'load')) this.fetchBags();
+        return;
       case 'on': return this.getOn();
     }
+  }
+
+  private tankOn: Object3D[] = [];
+  /** Only for smoke. It comes off again once everybody is down. */
+  private wearTank(): void {
+    const { crew } = this;
+    crew.updateMatrixWorld(true);
+    const spine = crew.bone('DEF-spine003');
+    for (const [part, x, y, z] of [[airTank(), 0, 1.16, -0.2], [straps(), 0, 1.2, 0.2]] as const) {
+      part.position.set(x, y, z);
+      crew.add(part);
+      crew.updateMatrixWorld(true);
+      spine.attach(part);
+      this.tankOn.push(part);
+    }
+    this.stored.tank?.removeFromParent();
+  }
+
+  private takeOffTank(): void {
+    for (const part of this.tankOn) part.removeFromParent();
+    this.tankOn = [];
+  }
+
+  /** The friend steps from the balcony into the bucket, and the ladder brings both of them down. */
+  private comeDown(): void {
+    const friend = this.friend!;
+    const from = friend.position.clone();
+    friend.rest = { move: 'idle', face: 0.3 };
+    let t = 0;
+    let sent = false;
+    this.updates.push((_, dt) => {
+      if (this.follows || !this.aboard()) {
+        if (t >= 1 && !this.follows) {
+          friend.position.set(BUCKET.x + 0.9, 0, BUCKET.z + 1.1);
+          this.follows = true;
+          t = -1;
+        }
+        return;
+      }
+      t = Math.min(1, t + dt * 0.8);
+      friend.position.lerpVectors(from, this.ladder!.standAt(1), t);
+      friend.play(t < 1 ? 'walk' : 'idle');
+      if (t < 1 || sent) return;
+      sent = true;
+      this.ladder!.moveTo(new Vector3(BUCKET.x, 0.1, BUCKET.z));
+    });
   }
 
   private meetFriend(name: PersonName, from: Spot, to: Spot): void {
@@ -284,13 +483,14 @@ export class Arrival {
     const water = new Water();
     this.scene.add(hose, water);
     this.held = [nozzle, hose, water];
-    const [tip, outlet] = [new Vector3(), new Vector3(-4.7, 0.95, -1.5)];
+    const [tip, outlet] = [new Vector3(), new Vector3(-9.2, 0.98, -0.92)];
+    this.stored.hose?.removeFromParent();
     this.updates.push((seconds) => {
       if (!hose.parent) return;
       nozzle.getWorldPosition(tip);
       const { x, z } = this.job;
       const flat = tip.distanceTo(outlet) > 0.6
-        ? [outlet, new Vector3(-4.2, 0.4, -1.4), new Vector3(-3.5, 0.06, -1), new Vector3((x - 3.5) / 2, 0.06, Math.max(z, -1) + 0.9), new Vector3(x - 0.5, 0.08, z + 0.7), new Vector3(x - 0.18, 0.75, z + 0.2), tip.clone()]
+        ? [outlet, new Vector3(-9.1, 0.35, -0.35), new Vector3(-8.4, 0.06, 0.5), new Vector3((x - 8.4) / 2, 0.06, Math.max(z, -0.4) + 1.1), new Vector3(x - 0.5, 0.08, z + 0.7), new Vector3(x - 0.18, 0.75, z + 0.2), tip.clone()]
         : [outlet, tip.clone()];
       hose.geometry.dispose();
       hose.geometry = new TubeGeometry(new CatmullRomCurve3(flat), 46, 0.05, 8);
@@ -301,31 +501,60 @@ export class Arrival {
   }
 
   private takeTool(): void {
-    // Hydraulic cutters.
-    const tool = new Group();
-    const [red, steel] = [paint('#b3161c', 0.4), paint('#9aa0a6', 0.3, 0.8)];
-    tool.add(box(0.13, 0.36, 0.13, red, 0, 0.1, 0), box(0.05, 0.05, 0.26, paint('#1d1e20'), 0, 0.12, 0.12));
-    for (const side of [-1, 1]) {
-      const blade = box(0.035, 0.3, 0.06, steel, side * 0.05, 0.4, 0);
-      blade.rotation.z = -side * 0.28;
-      tool.add(blade);
-    }
-    const baked = bake(tool);
-    baked.position.set(0, 0.08, 0.05);
-    this.crew.hand('R').add(baked);
-    this.held = [baked];
+    const tool = cutters();
+    tool.position.set(0, 0.08, 0.05);
+    this.crew.hand('R').add(tool);
+    this.held = [tool];
+    this.stored.tool?.removeFromParent();
   }
 
-  private street(kind: 'fire' | 'crash'): void {
+  private truck: Object3D | null = null;
+  /** What is still in the compartment. */
+  private stored: { hose?: Object3D; tool?: Object3D; tank?: Object3D } = {};
+
+  /** Fills the tall compartment, and rolls its door up once the child has opened it. */
+  private compartment(truck: Group): void {
+    // In the truck's own measures. The near side is at -x.
+    const put = (o: Object3D, x: number, y: number, z: number, turn = 0) => {
+      o.position.set(x, y, z);
+      o.rotation.y = turn;
+      truck.add(o);
+      return o;
+    };
+    const spare = airTank();
+    put(spare, -0.72, 1.14, 0.42, Math.PI / 2);
+    this.stored = {
+      hose: put(hoseRoll(), -0.88, 1.7, -0.18, -Math.PI / 2),
+      tool: put(cutters(), -0.88, 0.86, -0.28, -Math.PI / 2),
+      tank: put(airTank(), -0.72, 1.14, 0.12, Math.PI / 2),
+    };
+    const door = truck.children.filter((o) => o.name === 'door1');
+    const top = 2.06;
+    let open = 0;
+    this.updates.push((_, dt) => {
+      const opening = this.job.index > 0 || this.job.mode === 'act';
+      if (!opening || open >= 1) return;
+      if (open === 0) sounds.door();
+      open = Math.min(1, open + dt * 0.9);
+      // The slats roll up into the top of the frame.
+      const left = 1 - open * 0.93;
+      for (const part of door) {
+        part.scale.y = left;
+        part.position.y = top * (1 - left);
+      }
+    });
+  }
+
+  private street(kind: Exclude<StopKind, 'airport'>): void {
     const { weather } = this;
     const night = weather === 'night';
     const look = { night, glass: shopGlass(night) };
     const row = new Group();
     const parts = new Group();
-    const rand = random(this.level * 7 + (kind === 'fire' ? 1 : 2));
+    const rand = random(this.level * 7 + (kind === 'crash' ? 2 : 1));
     // Buildings are made for the right side of a street. Turned round, they stand across the view.
     const front = -WALL_Z;
-    building(row, parts, 1, front, 10, 12.5, 4, kind === 'fire' ? 0 : 4, look, rand);
+    building(row, parts, 1, front, 10, 12.5, 4, kind === 'crash' ? 4 : 0, look, rand);
     building(row, parts, 1, front, -2.5, 12.5, 5, 1, look, rand);
     building(row, parts, 1, front, -15, 15, 6, 2, look, rand);
     building(row, parts, 1, front, 22.5, 12.5, 5, 4, look, rand);
@@ -353,6 +582,8 @@ export class Arrival {
     truck.position.copy(TRUCK_AT);
     truck.rotation.y = Math.PI / 2;
     this.scene.add(truck);
+    this.truck = truck;
+    this.compartment(truck);
     const [red, blue] = [new PointLight('#ff2a1a', 0, 16, 1.6), new PointLight('#2a4bff', 0, 16, 1.6)];
     red.position.set(-10.5, 3.6, -0.6);
     blue.position.set(-5.4, 2.6, -0.6);
@@ -368,14 +599,15 @@ export class Arrival {
       this.scene.add(lampLight);
     }
     this.watchers(kind);
-    if (kind === 'fire') this.fire();
-    else this.crash();
+    if (kind === 'crash') return this.crash();
+    this.fire();
+    if (kind === 'rescue') this.stuck();
   }
 
   /** Neighbours who watch from a safe place. */
-  private watchers(kind: 'fire' | 'crash'): void {
-    const spots: [PersonName, number, number][] = kind === 'fire' ? [['grandpa', 9.4, -3.4], ['girl', 10.2, -2.9]] : [['grandma', 8.6, -5.3], ['boy', 9.5, -5.1]];
-    this.people = spots.map(([name, x, z]) => new Person(name, x, z, kind === 'fire' ? -2.2 : -1.1));
+  private watchers(kind: Exclude<StopKind, 'airport'>): void {
+    const spots: [PersonName, number, number][] = kind === 'crash' ? [['grandma', 8.6, -5.3], ['boy', 9.5, -5.1]] : [['grandpa', 9.4, -3.4], ['girl', 10.2, -2.9]];
+    this.people = spots.map(([name, x, z]) => new Person(name, x, z, kind === 'crash' ? -1.1 : -2.2));
     this.scene.add(...this.people);
   }
 
@@ -395,6 +627,33 @@ export class Arrival {
     });
   }
 
+  /** Somebody on a balcony, away from the flames but with no way down. */
+  private stuck(): void {
+    const { x, y } = this.job.balcony!;
+    this.balcony = new Vector3(x, y, WALL_Z + 0.65);
+    const parts = new Group();
+    const [slab, iron] = [paint('#aaa499', 0.9), paint('#1f2226', 0.55, 0.4)];
+    parts.add(box(2.3, 0.16, 1.3, slab, x, y - 0.08, WALL_Z + 0.65), box(1.1, 2.1, 0.08, paint('#120f0d', 1), x, y + 1.05, WALL_Z + 0.03));
+    for (const end of [-1.1, 1.1]) for (const high of [0.45, 0.9]) parts.add(box(0.04, 0.04, 1.25, iron, x + end, y + high, WALL_Z + 0.65));
+    // The front rail has a gap to step through.
+    for (const side of [-0.85, 0.85]) for (const high of [0.45, 0.9]) parts.add(box(0.5, 0.04, 0.04, iron, x + side, y + high, WALL_Z + 1.27));
+    for (const post of [-1.1, -0.6, 0.6, 1.1]) parts.add(box(0.05, 0.9, 0.05, iron, x + post, y + 0.45, WALL_Z + 1.27));
+    const smoke = new Smoke(6, 0.6, '#5b5653', 3);
+    smoke.position.set(x + 0.1, y + 1.5, WALL_Z + 0.2);
+    this.scene.add(bake(parts), smoke);
+    this.updates.push((seconds) => smoke.update(seconds, 0.4));
+    this.friend = new Person('woman', x, WALL_Z + 0.75, 0.2);
+    this.friend.position.y = y;
+    this.scene.add(this.friend);
+    this.ladder = new Ladder(this.truck!);
+    let next = 0;
+    this.updates.push((seconds) => {
+      if (!this.ladder!.moving || seconds < next) return;
+      next = seconds + 0.26;
+      sounds.motor();
+    });
+  }
+
   private crash(): void {
     const one = vehicle('sedan', ['paint'], '#27507f');
     one.position.set(3.3, 0, -2.62);
@@ -404,7 +663,7 @@ export class Arrival {
     two.rotation.y = -0.62;
     const smoke = new Smoke(8, 0.55, '#c3c8cc');
     smoke.position.set(1.1, 0.95, -2.7);
-    this.scene.add(one, two, smoke, cones([[-2.6, 0.6], [0.2, 0.9], [5.9, 0.7], [7.2, -1.4]]));
+    this.scene.add(one, two, smoke);
     this.updates.push((seconds) => smoke.update(seconds, 0.55));
     // Bits of lamp and bumper on the road. None are red, which could look like blood.
     const bits = new Group();
@@ -436,36 +695,55 @@ export class Arrival {
     this.updates.push((seconds, dt) => {
       const cutting = this.job.mode === 'act' && current(this.job)?.id === 'door';
       sparks.update(seconds * 9, cutting ? 1 : 0);
-      if (this.job.index > 1) open = Math.min(1, open + dt * 1.6);
+      if (this.job.index > this.job.steps.findIndex((s) => s.id === 'door')) open = Math.min(1, open + dt * 1.6);
       door.rotation.y = -1.25 * open * (2 - open) + (cutting ? Math.sin(seconds * 40) * 0.012 : 0);
     });
   }
 
   private planeDoor = 0;
   private bags: Mesh[] = [];
+  /** The middle of the baggage cart. */
   private cart = new Vector3(-2.5, 0.62, 4.3);
+  private pilot: Person | null = null;
+  private belt = new BeltLoader();
+  /** How each bag moves now. Null when it lies still. */
+  private bagMoves: (((dt: number) => boolean) | null)[] = [];
 
   private airport(): void {
     const { scene } = this;
     const white = paint('#dcdedd', 0.9);
     const yellow = paint('#d8a51c', 0.9);
     scene.add(
-      ground('asphalt', 130, 60, 9, 0, 0, 0, { normal: true, color: '#d9dbdd', roughness: this.weather === 'rain' ? 0.3 : 0.93 }),
-      ground('grass', 260, 90, 12, 0, -0.02, -75, { color: '#a9c27c' }), terminal(-25, -7, -Math.PI / 2),
+      ground('asphalt', 190, 140, 9, 0, 0, -10, { normal: true, color: '#d9dbdd', roughness: this.weather === 'rain' ? 0.3 : 0.93 }),
+      ground('grass', 300, 90, 12, 0, -0.02, -115, { color: '#a9c27c' }), terminal(-26, -9, -Math.PI / 2), terminal(20, -62, 0),
     );
     const lines = new Group();
     lines.add(box(60, 0.015, 0.16, yellow, 6, 0.01, PLANE_Z), box(0.16, 0.015, 16, white, -14.8, 0.01, 2), box(0.16, 0.015, 9, yellow, -11, 0.01, PLANE_Z));
     for (let x = -15; x < 6; x += 1.4) lines.add(box(0.7, 0.015, 0.14, white, x, 0.01, 8));
     scene.add(bake(lines));
     const far = VEHICLES.plane();
-    far.position.set(22, 0, -34);
-    far.rotation.y = 1.1;
+    far.position.set(9, 0, -40);
+    far.rotation.y = 0;
     far.scale.setScalar(PLANE_SIZE);
+    const third = VEHICLES.plane();
+    third.position.set(36, 0, -40);
+    third.scale.setScalar(PLANE_SIZE);
+    const bridges = [9, 36].map((x) => {
+      const bridge = jetBridge(5);
+      bridge.position.set(x - 5.4, 0, -56);
+      return bridge;
+    });
     const plane = VEHICLES.plane();
     plane.scale.setScalar(PLANE_SIZE);
     plane.position.set(0, 0, PLANE_Z);
     plane.rotation.y = Math.PI / 2;
-    scene.add(far, plane);
+    scene.add(far, third, plane, ...bridges);
+    const riders = plane.children.filter((o) => o.name === 'riders');
+    this.updates.push(() => {
+      // The seats are empty until the next passengers are in.
+      const now = current(this.job)?.id;
+      for (const r of riders) r.visible = (now === 'off' && this.job.mode !== 'watch') || ((now === 'close' || !now) && this.job.steps.some((s) => s.id === 'on'));
+    });
 
     // The way in: a dark opening, and a door that slides forward along the body.
     const curve = (paintwork: MeshStandardMaterial, lift: number, wide: number) => {
@@ -480,8 +758,11 @@ export class Arrival {
     const hold = curve(new MeshStandardMaterial({ color: '#1c1d1f', roughness: 1, side: DoubleSide }), 0.03, 1.5);
     hold.position.set(-5, middle, PLANE_Z);
     hold.rotation.x = 1.02;
-    hold.scale.setScalar(1);
-    scene.add(opening, door, hold);
+    const hatch = curve(new MeshStandardMaterial({ color: '#e1e4e6', roughness: 0.4, side: DoubleSide }), 0.05, 1.56);
+    hatch.position.copy(hold.position);
+    hatch.rotation.x = 1.02;
+    scene.add(opening, door, hold, hatch, this.belt);
+    this.updates.push((_, dt) => this.runBelt(dt, hatch, hold.position.x));
     this.updates.push((_, dt) => {
       const want = this.job.index === 0 && this.job.mode !== 'watch' ? 0 : this.job.mode === 'done' ? 0 : 1;
       this.planeDoor += Math.sign(want - this.planeDoor) * Math.min(Math.abs(want - this.planeDoor), dt * 1.4);
@@ -490,48 +771,113 @@ export class Arrival {
     });
     scene.add(stairs());
 
-    // Baggage cart, and the bags still in the plane.
-    const cart = new Group();
-    const [frame, tyre] = [paint('#d3a017', 0.5), paint('#151617', 0.9)];
-    cart.add(box(2, 0.1, 1.2, frame, 0, 0.5, 0), box(0.08, 0.7, 1.2, frame, 0.98, 0.85, 0), box(0.08, 0.7, 1.2, frame, -0.98, 0.85, 0), box(0.9, 0.05, 0.06, frame, -1.4, 0.42, 0));
-    for (const x of [-0.7, 0.7]) for (const z of [-0.5, 0.5]) {
-      const wheel = new Mesh(new CylinderGeometry(0.22, 0.22, 0.12, 18).rotateX(Math.PI / 2), tyre);
-      wheel.position.set(x, 0.22, z);
-      cart.add(wheel);
-    }
-    const made = bake(cart);
-    made.position.set(this.cart.x, 0, this.cart.z);
-    scene.add(made, cones([[-10.8, 5.6], [-1, 0.4], [-11.2, 0.6]]));
-    this.bags = ['#8c2f39', '#2c5f7c', '#3c3f45'].map((colour, n) => {
-      const bag = new Mesh(new BoxGeometry(0.62, 0.42, 0.26), paint(colour, 0.6));
-      const strap = new Mesh(new BoxGeometry(0.06, 0.43, 0.27), paint('#1b1c1e', 0.8));
-      strap.position.x = 0.14;
-      const grip = new Mesh(new TorusGeometry(0.07, 0.016, 8, 14, Math.PI), paint('#1b1c1e', 0.8));
-      grip.position.y = 0.21;
-      bag.add(strap, grip);
-      bag.castShadow = true;
-      bag.position.set(-5.4 + n * 0.42, middle - 1.42, PLANE_Z + 1);
+    // The baggage car, and the bags still in the plane.
+    const car = baggageCar();
+    this.updates.push(() => car.position.set(this.cart.x, 0, this.cart.z));
+    scene.add(car, cones([[-10.8, 5.6], [-1, 0.4], [-11.2, 0.6]]));
+    this.bags = BAGS[0].map((colour) => {
+      const bag = suitcase(colour);
       bag.visible = false;
       return bag;
     });
+    this.bagMoves = this.bags.map(() => null);
     scene.add(...this.bags);
     const pilot = new Person('pilot', -9.5, 3.7, 0.5);
     this.people.push(pilot);
+    this.pilot = pilot;
     scene.add(pilot);
   }
 
-  private moveBag(n: number): void {
+  private beltRun = 0;
+  private runBelt(dt: number, hatch: Mesh, shut: number): void {
+    const { job, belt } = this;
+    const at = job.steps.findIndex((s) => s.id === 'ramp');
+    const on = job.index > at || (job.index === at && job.mode !== 'walk');
+    const done = current(job)?.id === 'close' || job.mode === 'done' || current(job)?.id === 'on';
+    const want = on && !done ? 1 : 0;
+    const up = belt.raised + Math.sign(want - belt.raised) * Math.min(Math.abs(want - belt.raised), dt * 0.8);
+    hatch.position.x = shut + up * 1.7;
+    const moving = this.bagMoves.some(Boolean) && up === 1;
+    const back = job.index > at + 1 ? 1 : -1;
+    if (moving) this.beltRun += dt * 1.6 * back;
+    belt.turn(up, this.beltRun);
+    if (moving && (this.beltSound += dt) > 0.28) {
+      this.beltSound = 0;
+      sounds.motor();
+    }
+    this.bagMoves.forEach((move, n) => {
+      if (move && !move(dt)) this.bagMoves[n] = null;
+    });
+  }
+  private beltSound = 0;
+
+  private cartSpot = (n: number) => new Vector3(this.cart.x - 0.6 + n * 0.6, this.cart.y + 0.15, this.cart.z);
+
+  /** The bags ride down the belt and wait at its end, one behind the other. */
+  private bagsDown(): void {
+    this.bags.forEach((bag, n) => {
+      let wait = 1.4 + n * 0.55;
+      let t = 0;
+      this.bagMoves[n] = (dt) => {
+        if ((wait -= dt) > 0) return true;
+        bag.visible = true;
+        const stop = 0.96 - Math.max(0, n - (current(this.job)?.id === 'bags' ? this.job.count : 0)) * 0.13;
+        t = Math.min(stop, t + dt * 0.45);
+        bag.position.copy(this.belt.at(t));
+        bag.rotation.set(this.belt.lean, 0, 0);
+        return true;
+      };
+    });
+  }
+
+  /** The crew member lifts a bag from one place to the other. */
+  private lift(n: number, to: Vector3, turn: number, then: (() => void) | null): void {
     const bag = this.bags[n];
     if (!bag) return;
-    bag.visible = true;
-    const from = bag.position.clone();
-    const to = new Vector3(this.cart.x - 0.55 + n * 0.55, this.cart.y + 0.18, this.cart.z);
+    const [from, was] = [bag.position.clone(), bag.rotation.y];
     let t = 0;
+    this.bagMoves[n] = (dt) => {
+      t = Math.min(1, t + dt * 1.5);
+      const ease = t * t * (3 - 2 * t);
+      bag.position.lerpVectors(from, to, ease).y += Math.sin(t * Math.PI) * 0.42;
+      bag.rotation.set(0, was + (turn - was) * ease, 0);
+      if (t < 1) return true;
+      queueMicrotask(() => then?.());
+      return false;
+    };
+  }
+
+  private bagToCart = (n: number): void => this.lift(n, this.cartSpot(n), Math.PI / 2, null);
+
+  private bagToBelt(n: number): void {
+    this.lift(n, this.belt.at(0.96), 0, () => {
+      const bag = this.bags[n]!;
+      let t = 0.96;
+      this.bagMoves[n] = (dt) => {
+        t -= dt * 0.42;
+        bag.position.copy(this.belt.at(Math.max(0, t)));
+        bag.rotation.x = this.belt.lean;
+        bag.visible = t > 0;
+        return t > 0;
+      };
+    });
+  }
+
+  /** The baggage car takes the bags away and comes back with those of the next passengers. */
+  private fetchBags(): void {
+    const home = this.cart.x;
+    let t = -0.12;
+    let swapped = false;
     this.updates.push((_, dt) => {
       if (t >= 1) return;
-      t = Math.min(1, t + dt * 1.1);
-      bag.position.lerpVectors(from, to, t).y += Math.sin(t * Math.PI) * 1.1;
-      bag.rotation.y = t * Math.PI * 0.5;
+      t = Math.min(1, t + dt / 4.7);
+      const way = Math.max(0, t);
+      this.cart.x = home + 17 * Math.sin(way * Math.PI) ** 1.3;
+      if (t > 0.5 && !swapped) {
+        swapped = true;
+        this.bags.forEach((bag, n) => (bag.material as MeshStandardMaterial).color.set(BAGS[1][n]!));
+      }
+      if (t > 0) this.bags.forEach((bag, n) => bag.position.copy(this.cartSpot(n)));
     });
   }
 
@@ -539,6 +885,8 @@ export class Arrival {
     const p = new Person(name, start.x, start.z);
     p.position.y = start.y ?? 0;
     p.visible = false;
+    // Grown-ups pull a small case. The large bags go in the hold.
+    if (!['girl', 'boy'].includes(name)) p.add(trolley(['#7a1f2b', '#22577a', '#3d405b', '#4f772d'][FOLK.indexOf(name) % 4]!));
     p.speed = name === 'grandma' || name === 'grandpa' ? 1.45 : 1.6;
     p.speed += hurry;
     this.people.push(p);
@@ -566,6 +914,7 @@ export class Arrival {
   }
 
   private getOn(): void {
+    sounds.chime();
     const folk = [...FOLK].reverse();
     for (let n = 0; n < howManyPeople(this.level); n++) {
       this.passenger(folk[n % folk.length]!, { x: -18.4, z: 2 + (n % 3) }, 0.1 + n * 1.05, [
@@ -581,10 +930,6 @@ export class Arrival {
     this.stops.abort();
     disposeScene(this.scene);
   }
-}
-
-function tubeAt(r0: number, r1: number, length: number, colour: string, roughness: number): Mesh {
-  return new Mesh(new CylinderGeometry(r0, r1, length, 14), paint(colour, roughness, 0.5));
 }
 
 /** A glowing ring on the ground with an arrow over it. */

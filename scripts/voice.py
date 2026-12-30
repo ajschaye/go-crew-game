@@ -16,12 +16,12 @@ import numpy as np
 from kokoro_onnx import Kokoro
 
 ROOT = Path(__file__).resolve().parent.parent
-VOICE = "af_heart"
+STORY = "af_heart"
 LOUDNESS = 0.11
 
 names = subprocess.run(
     ["node", "--input-type=module", "-e",
-     "import('./src/phrases.ts').then((m) => console.log(JSON.stringify(m.PHRASES.map((p) => [p, m.clipName(p)]))))"],
+     "import('./src/phrases.ts').then((m) => console.log(JSON.stringify(m.PHRASES.map((p) => [p, m.clipName(p), m.voiceOf(p)]))))"],
     cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 out = ROOT / "public" / "voice"
@@ -30,11 +30,11 @@ for old in out.glob("*.mp3"):
     old.unlink()
 
 kokoro = Kokoro(sys.argv[1], sys.argv[2])
-for phrase, name in json.loads(names):
+for phrase, name, voice in json.loads(names):
     # A lone word sounds clipped without an ending.
     text = phrase if phrase[-1] in "!?." else phrase + "."
     text = text[0].upper() + text[1:]
-    sound, rate = kokoro.create(text, voice=VOICE, speed=0.92, lang="en-us")
+    sound, rate = kokoro.create(text, voice=voice, speed=0.92 if voice == STORY else 1.0, lang="en-us")
     loud = np.flatnonzero(np.abs(sound) > 0.01)
     sound = sound[max(0, loud[0] - rate // 50):loud[-1] + rate // 12]
     sound = sound * min(LOUDNESS / np.sqrt(np.mean(sound**2)), 0.97 / np.abs(sound).max())

@@ -15,12 +15,17 @@ DATA, LIBRARY, OUT = Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3])
 ONLY = sys.argv[4:]
 
 CLIPS = {"Idle_Loop": "idle", "Walk_Loop": "walk", "Jog_Fwd_Loop": "run", "Interact": "use", "Fixing_Kneeling": "kneel",
-         "Pistol_Aim_Neutral": "hold", "Sitting_Idle_Loop": "sit", "PickUp_Table": "lift"}
+         "Pistol_Aim_Neutral": "hold", "Sitting_Idle_Loop": "sit", "PickUp_Table": "lift",
+         "Idle_Talking_Loop": "talk"}
 MOVES = ["idle", "walk"]
 PEOPLE = {
     # `body` is sex, age, muscle, weight, ancestry. Colours are sRGB.
     "firefighter": dict(body=("male", "young", "averagemuscle", "averageweight", "african"), skin="#8a5a3c", hair="#1a1412", gear="fire",
                         clips=["idle", "walk", "run", "use", "kneel", "hold"]),
+    "partner": dict(body=("female", "young", "averagemuscle", "averageweight", "caucasian"), skin="#dca583", hair="#6b3f22", gear="fire",
+                    clips=["idle", "walk", "run", "use", "kneel", "hold", "talk"]),
+    "loader": dict(body=("male", "young", "averagemuscle", "maxweight", "asian"), skin="#c99870", hair="#17120f",
+                   top="#2b3a55", legs="#23262d", shoes="#17181a", vest=True, clips=["idle", "walk", "run", "use", "talk"]),
     "crew": dict(body=("female", "young", "averagemuscle", "averageweight", "caucasian"), skin="#d9a27e", hair="#4a2c1a", style="bun",
                  top="#2b3a55", legs="#23262d", shoes="#17181a", vest=True, clips=["idle", "walk", "run", "use", "lift"]),
     "pilot": dict(body=("male", "young", "averagemuscle", "averageweight", "asian"), skin="#d3a17c", hair="#15110f",
@@ -28,7 +33,7 @@ PEOPLE = {
     "man": dict(body=("male", "young", "averagemuscle", "maxweight", "caucasian"), skin="#dba888", hair="#5b3a22",
                 top="#3d6b8f", legs="#39414d", shoes="#5a3b26", clips=["idle", "walk", "sit"]),
     "woman": dict(body=("female", "young", "averagemuscle", "averageweight", "african"), skin="#7a4d34", hair="#17110f", style="long",
-                  top="#c8553d", legs="#2c3550", shoes="#e8e4dc", clips=["idle", "walk", "sit"]),
+                  top="#c8553d", legs="#2c3550", shoes="#e8e4dc", clips=["idle", "walk", "sit", "talk"]),
     "grandpa": dict(body=("male", "old", "averagemuscle", "averageweight", "asian"), skin="#cf9f7e", hair="#c9c9c9",
                     top="#6d7f5c", legs="#6b5b48", shoes="#3b2a1e", clips=MOVES),
     "grandma": dict(body=("female", "old", "averagemuscle", "averageweight", "caucasian"), skin="#e0b59b", hair="#dcdcdc", style="bun",
@@ -572,12 +577,6 @@ def make(name, spec, source, clips):
         upper = ellipse(Vector((heel.x, heel.y + 0.008, ankle + 0.06 * size)), *(half * 0.72,) * 3, 14)
         verts, faces = ring_solid([upper, lower])
         build.add(verts, [f[::-1] for f in faces], [{f"DEF-shin.{S}": 1}] * 14 + [{f"DEF-foot.{S}": 1}] * 14, shoes)
-    if fire:
-        # Air tank and its straps.
-        back = Vector((0, bones["DEF-spine.003"][0].y + 0.2 * size, neck.z - 0.03 * size))
-        verts, faces = tube(back, back - Vector((0, 0.01, 0.42 * size)), 0.066 * size)
-        build.solid(verts, faces, "DEF-spine.003", lambda p: colour("#d9b526") if p.z > back.z - 0.34 * size else colour("#3a3d42"))
-
     mesh = bpy.data.meshes.new(name)
     build.mesh.to_mesh(mesh)
     build.mesh.free()
@@ -647,7 +646,7 @@ def rig(name, body, bones, source, wanted):
             for bone in order:
                 src = source.pose.bones[bone.name]
                 # The library stands ready to fight. Mostly straight legs look relaxed.
-                calm = 0.85 if to == "idle" and any(k in bone.name for k in ("thigh", "shin", "foot", "toe", "hips")) else 0
+                calm = 0.85 if to in ("idle", "talk") and any(k in bone.name for k in ("thigh", "shin", "foot", "toe", "hips")) else 0
                 rest = bone.matrix_local
                 base = posed[bone.parent.name] @ bone.parent.matrix_local.inverted() @ rest if bone.parent else rest
                 want = src.matrix.to_quaternion().slerp(rest.to_quaternion(), calm).to_matrix().to_4x4()

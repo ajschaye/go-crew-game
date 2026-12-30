@@ -1,4 +1,4 @@
-/** The recorded voice, and short sounds made in code. */
+/** The recorded voices, the music, and sounds made in code. */
 import { clipName, type Phrase, PHRASES } from './phrases.ts';
 
 let on = true;
@@ -14,7 +14,7 @@ function ready(): AudioContext {
     if (audioSession) audioSession.type = 'playback';
     context = new AudioContext();
   }
-  if (context.state !== 'running') void context.resume();
+  if (context.state !== 'running' && !document.hidden) void context.resume();
   return context;
 }
 
@@ -39,20 +39,183 @@ export function loadVoice(): void {
 
 export function setSound(value: boolean): void {
   on = value;
-  if (!on) speaking?.stop();
+  if (on) return;
+  speaking?.stop();
+  quiet();
 }
 
-/** Says a phrase, cutting off the one before. The first call on a page has to come from a tap, or iOS stays silent. */
-export async function speak(phrase: Phrase): Promise<void> {
-  if (!on) return;
+export function setMusic(value: boolean): void {
+  musicOn = value;
+}
+
+// Nobody wants a siren from a tablet that was put away.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) void context?.suspend();
+  else if (context) void context.resume();
+});
+
+/** Says a phrase, cutting off the one before. Gives its length in seconds, or 0 if it is not heard. The first call on a page has to come from a tap, or iOS stays silent. */
+export async function speak(phrase: Phrase): Promise<number> {
+  if (!on) return 0;
   const ctx = ready();
   latest = phrase;
   const sound = await clip(phrase);
-  if (!sound || !on || latest !== phrase) return;
+  if (!sound || !on || latest !== phrase) return 0;
   speaking?.stop();
   speaking = new AudioBufferSourceNode(ctx, { buffer: sound });
   speaking.connect(ctx.destination);
   speaking.start();
+  // Everything else steps back while somebody talks.
+  const { gain } = bed(ctx);
+  const now = ctx.currentTime;
+  gain.cancelScheduledValues(now);
+  gain.setTargetAtTime(DUCKED, now, 0.05);
+  gain.setTargetAtTime(1, now + sound.duration, 0.35);
+  return sound.duration;
+}
+
+const DUCKED = 0.28;
+let bedNode: GainNode | undefined;
+/** What the music, the siren and the engine play through. */
+function bed(ctx: AudioContext): GainNode {
+  if (!bedNode) {
+    bedNode = new GainNode(ctx, { gain: 1 });
+    bedNode.connect(ctx.destination);
+  }
+  return bedNode;
+}
+
+export type Tune = 'truck' | 'plane' | 'stop' | 'toddler';
+/** The length of each loop, as scripts/music.py prints it, and what the file has on each side of it. */
+const LOOPS: Record<Tune, number> = { truck: 30.4762, plane: 36.9231, stop: 19.5918, toddler: 33.1034 };
+const LOOP_EDGE = 0.5;
+const MUSIC_LOUD = 0.3;
+let musicOn = true;
+type Track = { tune: Tune; volume: GainNode; source?: AudioBufferSourceNode };
+let playing: Track | null = null;
+
+/** Plays a tune round and round. Asking again for the one that is on changes nothing. */
+function music(wanted: Tune | null): void {
+  const tune = on && musicOn ? wanted : null;
+  if (playing?.tune === tune || (!playing && !tune)) return;
+  const ctx = ready();
+  if (playing) {
+    const { volume, source } = playing;
+    volume.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+    source?.stop(ctx.currentTime + 1.5);
+    playing = null;
+  }
+  if (!tune) return;
+  const mine: Track = { tune, volume: new GainNode(ctx, { gain: MUSIC_LOUD }) };
+  mine.volume.connect(bed(ctx));
+  playing = mine;
+  void fetch(`/music/${tune}.mp3`).then(async (r) => {
+    const buffer = await ctx.decodeAudioData(await r.arrayBuffer());
+    if (playing !== mine) return;
+    mine.source = new AudioBufferSourceNode(ctx, { buffer, loop: true, loopStart: LOOP_EDGE, loopEnd: LOOP_EDGE + LOOPS[tune] });
+    mine.source.connect(mine.volume);
+    mine.source.start(0, LOOP_EDGE);
+  }).catch(() => {
+    // Without a connection there is no music. The next scene tries again.
+    if (playing === mine) playing = null;
+  });
+}
+
+type Motor = { volume: GainNode; set: (level: number, seconds: number) => void };
+const motors = new Map<string, Motor>();
+
+/** Air rushing past, or a rumble, depending on the filter. */
+function rush(ctx: AudioContext, filter: BiquadFilterNode): BiquadFilterNode {
+  const source = new AudioBufferSourceNode(ctx, { buffer: noiseBuffer(ctx), loop: true });
+  source.connect(filter);
+  source.start();
+  return filter;
+}
+
+function voice(ctx: AudioContext, type: OscillatorType): OscillatorNode {
+  const tone = new OscillatorNode(ctx, { type });
+  tone.start();
+  return tone;
+}
+
+const MAKERS: Record<'truck' | 'plane' | 'siren', (ctx: AudioContext, out: GainNode) => Motor['set']> = {
+  /** A big diesel. It changes gear as it speeds up. */
+  truck(ctx, out) {
+    const low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 420, Q: 0.8 });
+    const [one, two] = [voice(ctx, 'sawtooth'), voice(ctx, 'square')];
+    const beat = new GainNode(ctx, { gain: 0.7 });
+    const knock = voice(ctx, 'sine');
+    const depth = new GainNode(ctx, { gain: 0.3 });
+    knock.connect(depth).connect(beat.gain);
+    for (const tone of [one, two]) tone.connect(new GainNode(ctx, { gain: 0.35 })).connect(beat);
+    rush(ctx, new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 260 })).connect(beat);
+    beat.connect(low).connect(out);
+    return (level) => {
+      const gears = level * 3.4;
+      const pitch = 38 + 26 * (gears - Math.floor(gears) * 0.62);
+      for (const [tone, times] of [[one, 1], [two, 0.5], [knock, 0.33]] as const) tone.frequency.setTargetAtTime(pitch * times, ctx.currentTime, 0.12);
+    };
+  },
+  plane(ctx, out) {
+    const wind = rush(ctx, new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 500 }));
+    wind.connect(new GainNode(ctx, { gain: 0.8 })).connect(out);
+    const whine = voice(ctx, 'triangle');
+    whine.connect(new GainNode(ctx, { gain: 0.03 })).connect(out);
+    return (level) => {
+      wind.frequency.setTargetAtTime(280 + 520 * level, ctx.currentTime, 0.3);
+      whine.frequency.setTargetAtTime(700 + 900 * level, ctx.currentTime, 0.5);
+    };
+  },
+  /** Long wails, with a quick yelp now and then. */
+  siren(ctx, out) {
+    const horn = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 1150, Q: 0.9 });
+    const [one, two] = [voice(ctx, 'sawtooth'), voice(ctx, 'square')];
+    one.connect(horn);
+    two.connect(new GainNode(ctx, { gain: 0.35 })).connect(horn);
+    horn.connect(out);
+    return (_, seconds) => {
+      const yelp = seconds % 19 > 15.5;
+      const t = yelp ? (seconds * 2.6) % 1 : (seconds % 4.4) / 4.4;
+      const rise = yelp ? 1 - t : t < 0.4 ? 1 - (1 - t / 0.4) ** 2 : 1 - ((t - 0.4) / 0.6) ** 1.4;
+      const pitch = 560 + 740 * rise;
+      one.frequency.setTargetAtTime(pitch, ctx.currentTime, 0.02);
+      two.frequency.setTargetAtTime(pitch * 1.006, ctx.currentTime, 0.02);
+    };
+  },
+};
+
+function motor(name: keyof typeof MAKERS, loud: number, level: number, seconds: number): void {
+  let found = motors.get(name);
+  if (!found) {
+    if (!loud) return;
+    const ctx = ready();
+    const volume = new GainNode(ctx, { gain: 0 });
+    volume.connect(bed(ctx));
+    found = { volume, set: MAKERS[name](ctx, volume) };
+    motors.set(name, found);
+  }
+  found.volume.gain.setTargetAtTime(loud, context!.currentTime, 0.12);
+  if (loud) found.set(level, seconds);
+}
+
+/** What is going on, so that it can be heard. Loudness and speed go from 0 to 1. */
+export type Ambience = { tune: Tune | null; siren?: number; engine?: { kind: 'truck' | 'plane'; speed: number; loud?: number } | null };
+
+/** Call on every frame while a game is on the screen. */
+export function ambience(now: Ambience, seconds: number): void {
+  if (!on) return;
+  music(now.tune);
+  motor('siren', (now.siren ?? 0) * 0.07, 0, seconds);
+  for (const kind of ['truck', 'plane'] as const) {
+    const engine = now.engine?.kind === kind ? now.engine : null;
+    motor(kind, engine ? (engine.loud ?? 1) * (0.1 + 0.1 * engine.speed) : 0, engine?.speed ?? 0, seconds);
+  }
+}
+
+/** Ends the music, the siren and the engines. */
+export function quiet(): void {
+  music(null);
+  for (const { volume } of motors.values()) volume.gain.setTargetAtTime(0, context!.currentTime, 0.1);
 }
 
 function note(pitch: number, start: number, length: number, shape: OscillatorType, loud = 0.14, bendTo = pitch): void {
@@ -71,17 +234,21 @@ function note(pitch: number, start: number, length: number, shape: OscillatorTyp
 }
 
 let noise: AudioBuffer | undefined;
+function noiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (!noise) {
+    noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  }
+  return noise;
+}
+
 /** Rushing water. */
 function hiss(length: number, pitch: number, loud: number): void {
   if (!on) return;
   const ctx = ready();
-  if (!noise) {
-    noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-  }
   const from = ctx.currentTime;
-  const source = new AudioBufferSourceNode(ctx, { buffer: noise });
+  const source = new AudioBufferSourceNode(ctx, { buffer: noiseBuffer(ctx) });
   const tone = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: pitch, Q: 0.6 });
   const volume = new GainNode(ctx, { gain: 0 });
   volume.gain.linearRampToValueAtTime(loud, from + length * 0.3);
@@ -95,10 +262,11 @@ export const sounds = {
   bump: () => note(120, 0, 0.35, 'square', 0.14, 50),
   tank: () => [660, 990].forEach((pitch, i) => note(pitch, i * 0.07, 0.22, 'triangle')),
   win: () => [523, 659, 784, 1047].forEach((pitch, i) => note(pitch, i * 0.13, 0.35, 'triangle')),
-  siren: () => [0, 1, 2].forEach((i) => {
-    note(620, i * 0.8, 0.45, 'triangle', 0.06, 980);
-    note(980, i * 0.8 + 0.4, 0.45, 'triangle', 0.06, 620);
-  }),
+  door: () => [0, 1, 2, 3, 4, 5].forEach((i) => note(210 + i * 18, i * 0.09, 0.07, 'square', 0.035)),
+  motor: () => note(95, 0, 0.3, 'sawtooth', 0.035, 105),
+  horn: () => [311, 392, 466].forEach((pitch) => note(pitch, 0, 0.45, 'sawtooth', 0.05)),
+  pop: () => note(380, 0, 0.09, 'sine', 0.22, 1300),
+  sparkle: () => [784, 988, 1175, 1319, 1568].forEach((pitch, i) => note(pitch, i * 0.08, 0.5, 'sine', 0.08)),
   water: () => hiss(0.3, 2600, 0.035),
   cut: () => note(170 + Math.random() * 40, 0, 0.2, 'sawtooth', 0.035, 120),
   chime: () => [784, 622].forEach((pitch, i) => note(pitch, i * 0.35, 0.8, 'sine', 0.1)),

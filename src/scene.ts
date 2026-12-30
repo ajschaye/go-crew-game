@@ -1,13 +1,14 @@
 import {
-  BufferGeometry, DirectionalLight, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, PerspectiveCamera, Scene, type WebGLRenderer,
+  BufferGeometry, DirectionalLight, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Mesh, PerspectiveCamera, Scene, Vector3, type WebGLRenderer,
 } from 'three';
 import type { Drive } from './drive.ts';
 import type { Weather } from './levels.ts';
 import { hideGear, TANKS, TRAFFIC, VEHICLES } from './models.ts';
+import { balloon, Confetti, rainbow } from './party.ts';
 import { headlightBeam, HEIGHTS, type Place, PLACES, STOP_PLACES } from './places.ts';
 import { type SkinId, stopKind } from './skins.ts';
 import { lightUp, useSky } from './sky.ts';
-import { type Car, carAt, carX, random, SIGHT } from './traffic.ts';
+import { type Car, carAt, carX, pieceAt, random, SIGHT } from './traffic.ts';
 
 /** How each game is drawn. The rules keep lanes three apart, and `spread` widens that on screen to make room for wings. */
 const LOOKS: Record<SkinId, { spread: number; size: number; others: number; bank: number; headlights: boolean }> = {
@@ -27,19 +28,34 @@ export class DriveView {
   /** The leg whose stop is on show, and where that stop is. */
   private stopLeg = 0;
   private stopSpot = 0;
+  /** Where the fog hides everything. */
+  private far: number;
   private rain: LineSegments | null = null;
   private skin: SkinId;
   private levelNumber: number;
   private weather: Weather;
 
-  constructor(skin: SkinId, levelNumber: number, weather: Weather) {
+  /** Balloons in place of tanks, and a party for each. */
+  private confetti: Confetti | null = null;
+  private rainbow: Group | null = null;
+  private rainbowAt = -1;
+  private drawn = 0;
+
+  constructor(skin: SkinId, levelNumber: number, weather: Weather, little = false) {
+    if (little) {
+      this.confetti = new Confetti();
+      this.rainbow = rainbow();
+      this.rainbow.visible = false;
+      this.scene.add(this.confetti, this.rainbow);
+    }
     this.skin = skin;
     this.levelNumber = levelNumber;
     this.weather = weather;
     this.vehicle = VEHICLES[skin]();
     this.vehicle.scale.setScalar(LOOKS[skin].size);
     this.place = PLACES[skin](weather);
-    lightUp(this.scene, weather, { side: 20, ahead: 42, behind: 14 }, skin === 'plane' ? SIGHT + 70 : SIGHT + 12);
+    this.far = skin === 'plane' ? SIGHT + 70 : SIGHT + 12;
+    lightUp(this.scene, weather, { side: 20, ahead: 42, behind: 14 }, this.far);
     this.scene.add(this.vehicle, ...this.place.pieces);
     if (weather === 'night' && LOOKS[skin].headlights) {
       this.vehicle.add(headlightBeam());
@@ -56,10 +72,10 @@ export class DriveView {
     this.vehicle.visible = d.time >= d.safeUntil || Math.floor(seconds * 9) % 2 === 0;
 
     const { pieces, gap } = this.place;
-    const loop = pieces.length * gap;
     pieces.forEach((piece, n) => {
-      const start = n * gap;
-      piece.position.z = gap * 0.75 - ((((start - d.distance) % loop) + loop) % loop);
+      piece.position.z = pieceAt(n, pieces.length, gap, d.distance);
+      // Skip what the fog hides anyway.
+      piece.visible = piece.position.z > -this.far;
     });
 
     this.drawStop(d, seconds);
@@ -86,6 +102,7 @@ export class DriveView {
       model.visible = !!tank && !tank.got && tank.at < d.distance + SIGHT;
     });
 
+    this.party(d, seconds);
     if (this.rain) this.rain.position.set(x, -((seconds * 34) % 12), 0);
     const shake = d.time < d.safeUntil - 0.9 ? Math.sin(seconds * 70) * 0.15 : 0;
     this.camera.aspect = aspect;
@@ -94,6 +111,22 @@ export class DriveView {
     this.camera.lookAt(x * 0.72, 1.6, -9);
     useSky(renderer, this.scene, this.weather);
     renderer.render(this.scene, this.camera);
+  }
+
+  /** Paper flies from the vehicle. Now and then a rainbow comes too. */
+  pop(big: boolean): void {
+    this.confetti?.burst(this.vehicle.position.clone().add(new Vector3(0, 2, -2.6)), big ? 130 : 34, big ? 9 : 5);
+    if (big) this.rainbowAt = -2;
+  }
+
+  private party(d: Drive, seconds: number): void {
+    const dt = Math.min(0.05, Math.max(0, seconds - this.drawn));
+    this.drawn = seconds;
+    this.confetti?.update(dt);
+    if (!this.rainbow) return;
+    if (this.rainbowAt === -2) this.rainbowAt = d.distance + 75;
+    this.rainbow.visible = this.rainbowAt > d.distance - 12;
+    this.rainbow.position.z = d.distance - this.rainbowAt;
   }
 
   dropShadows = (): void => withoutShadows(this.scene);
@@ -146,7 +179,7 @@ export class DriveView {
   }
 
   private addTank(): Group {
-    const model = TANKS[this.skin]();
+    const model = this.confetti ? balloon(this.tanks.length) : TANKS[this.skin]();
     this.scene.add(model);
     return model;
   }

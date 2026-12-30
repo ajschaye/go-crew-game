@@ -10,7 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const VEHICLES = ['truck', 'plane', 'sedan', 'taxi', 'suv', 'van'] as const;
 export type VehicleName = (typeof VEHICLES)[number];
-export const PEOPLE = ['firefighter', 'crew', 'pilot', 'man', 'woman', 'grandpa', 'grandma', 'girl', 'boy'] as const;
+export const PEOPLE = ['firefighter', 'partner', 'crew', 'loader', 'pilot', 'man', 'woman', 'grandpa', 'grandma', 'girl', 'boy'] as const;
 export type PersonName = (typeof PEOPLE)[number];
 export const WALLS = ['brick-red', 'brick-tan', 'brick-dark', 'office', 'stone'] as const;
 
@@ -150,7 +150,7 @@ export function vehicle(name: VehicleName, glossy: string[], colour?: string): G
       const mesh = new Mesh(shape, own ? (items[0]!.mesh.material as Material) : shared);
       mesh.name = part;
       mesh.userData.own = own;
-      mesh.castShadow = part === 'body';
+      mesh.castShadow = part === 'body' || part.startsWith('ladder') || part === 'bucket';
       mesh.receiveShadow = true;
       master.add(mesh);
     }

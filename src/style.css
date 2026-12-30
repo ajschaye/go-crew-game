@@ -114,3 +114,30 @@ header h1 .words { background: var(--paper); padding: 6px 22px; }
   h1 { font-size: 22px; }
   .sign { font-size: 20px; padding: 10px 16px; }
 }
+
+/* What somebody in the scene says. The tail points at them. */
+.bubble {
+  position: fixed; left: 0; top: 0; max-width: min(400px, 60vw); min-height: 0; padding: 12px 18px; font-size: 21px; text-align: left; line-height: 1.25;
+  border-radius: 22px; box-shadow: 0 3px 14px #0004;
+}
+.bubble:active { transform: none; }
+.bubble::after {
+  content: ''; position: absolute; left: var(--tail, 40px); bottom: -13px; margin-left: -12px;
+  border: 12px solid transparent; border-top: 15px solid #fff; border-bottom: 0;
+}
+.says { pointer-events: auto; font-size: 22px; }
+.says::after { content: ' 🔊'; font-size: 0.75em; }
+/* Under a thumb that walks. */
+.stick { position: fixed; left: -62px; top: -62px; width: 124px; height: 124px; border-radius: 50%; background: #ffffff55; border: 3px solid #ffffffb0; pointer-events: none; }
+.stick div { position: absolute; left: 31px; top: 31px; width: 56px; height: 56px; border-radius: 50%; background: #ffffffe0; }
+.balloons { font-size: 30px; line-height: 1; background: #ffffffb0; border-radius: 20px; padding: 10px 14px; letter-spacing: 3px; }
+.little { background: #ffe7b3; }
+.setup { width: min(760px, 100%); }
+.setup ol { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 14px; text-align: left; }
+.setup li { display: grid; grid-template-columns: 64px 1fr; align-items: start; gap: 12px; }
+.setup b { font-size: 20px; }
+.setup p { font-weight: 400; font-size: 16px; margin: 3px 0; }
+@media (max-height: 620px) {
+  .choice { margin: 5px 0; }
+  .choice button { min-height: 40px; }
+}

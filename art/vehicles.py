@@ -25,6 +25,8 @@ MATERIALS = {
     "blue_light": ("#1c46ff", 0.0, 0.2, dict(glow=("#2040ff", 2.5))), "yellow": ("#d9e021", 0.0, 0.4, dict(glow=("#c8d010", 0.15))),
     "tan": ("#9b8f78", 0.0, 0.9, {}), "trim": ("#17417e", 0.0, 0.3, dict(coat=1.0)), "gold": ("#d8a93a", 0.8, 0.35, {}),
     "seat": ("#2f3338", 0.0, 0.85, {}), "wing": ("#c3c8ce", 0.55, 0.38, {}),
+    "cabin": ("#b9a88a", 0.0, 0.6, dict(glow=("#ffe2b0", 0.35))), "face1": ("#d9a27e", 0.0, 0.8, {}), "face2": ("#7a4d34", 0.0, 0.8, {}),
+    "face3": ("#b98258", 0.0, 0.8, {}), "hair": ("#1d1512", 0.0, 0.9, {}), "shirt1": ("#3d6b8f", 0.0, 0.9, {}), "shirt2": ("#c8553d", 0.0, 0.9, {}),
 }
 
 
@@ -157,6 +159,12 @@ class Model:
         o.hide_render = True
         return o
 
+    def pocket(self, w, h, l, x, y, z):
+        """A box to cut away."""
+        o = self.box(w, h, l, x, y, z, "dark", 0, to="holes")
+        self.parts["holes"].clear()
+        return o
+
     def wheel(self, r, wide, x, y, hub="chrome", bolts=5, to="body"):
         side = 1 if x > 0 else -1
         face = x + side * wide / 2
@@ -247,16 +255,29 @@ def truck():
             m.round(r * 0.8, 0.05, s * 1.17, y, 1.22, "dark", sides=6)
         m.round(0.15, 0.16, s * 1.09, -0.97, 0.86, "chrome", sides=20, bevel=0.02)
     # Body with roller doors.
-    m.slab([(-0.62, 0.62), (-0.62, 2.18), (3.38, 2.18), (3.38, 0.62)], 2.16, "red", 0.04, holes=holes)
+    # The tall compartment behind the pump is hollow, and its door is its own part, so that the game can roll it up.
+    m.slab([(-0.62, 0.62), (-0.62, 2.18), (3.38, 2.18), (3.38, 0.62)], 2.16, "red", 0.04,
+           holes=holes + [m.pocket(0.8, 1.3, 1.1, s * 0.9, 0.05, 1.42) for s in (-1, 1)])
     for s in (-1, 1):
-        for y, l, z, h in ((-0.12, 0.8, 1.42, 1.3), (0.78, 0.0, 0, 0), (1.35, 1.34, 1.68, 0.78), (2.62, 1.0, 1.68, 0.78)):
-            if not l:
-                continue
-            m.box(0.03, h + 0.07, l + 0.07, s * 1.08, y, z, "chrome", 0.01)
+        m.box(0.02, 1.28, 1.08, s * 0.52, 0.05, 1.42, "steel", 0)
+        for z in (0.785, 1.42):
+            m.box(0.54, 0.03, 1.08, s * 0.8, 0.05, z, "steel", 0)
+        for y in (-0.49, 0.59):
+            m.box(0.54, 1.28, 0.015, s * 0.8, y, 1.42, "steel", 0)
+        m.box(0.03, 0.03, 0.9, s * 0.95, 0.05, 2.04, "lamp", 0.01)
+    for s in (-1, 1):
+        for y, l, z, h in ((0.05, 1.1, 1.42, 1.3), (1.35, 1.34, 1.68, 0.78), (2.62, 1.0, 1.68, 0.78)):
+            to = ("door1" if s > 0 else "door2") if y < 1 else "body"
+            if to == "body":
+                m.box(0.03, h + 0.07, l + 0.07, s * 1.08, y, z, "chrome", 0.01)
+            else:
+                for d in (-1, 1):
+                    m.box(0.03, h + 0.07, 0.035, s * 1.08, y + d * (l / 2 + 0.017), z, "chrome", 0.01)
+                    m.box(0.03, 0.035, l + 0.07, s * 1.08, y, z + d * (h / 2 + 0.017), "chrome", 0.01)
             rows = int(h / 0.075)
             for i in range(rows):
-                m.box(0.035, h / rows * 0.82, l - 0.02, s * 1.085, y, z - h / 2 + (i + 0.5) * h / rows, "steel", 0.012, segments=1)
-            m.box(0.05, 0.03, l * 0.8, s * 1.1, y, z - h / 2 + 0.05, "chrome", 0.01)
+                m.box(0.035, h / rows * 0.82, l - 0.02, s * 1.085, y, z - h / 2 + (i + 0.5) * h / rows, "steel", 0.012, segments=1, to=to)
+            m.box(0.05, 0.03, l * 0.8, s * 1.1, y, z - h / 2 + 0.05, "chrome", 0.01, to=to)
         for y, l in ((-2.95, 1.0), (-0.1, 1.05), (3.1, 0.5)):
             m.box(0.012, 0.1, l, s * 1.09, y if y != -2.95 else -3.3, 1.16 if y != -0.1 else 0.72, "white", 0) if y != -0.1 else None
         m.box(0.02, 0.07, 3.9, s * 1.085, 1.4, 2.13, "white", 0)
@@ -281,22 +302,37 @@ def truck():
         for j in range(2):
             m.box(0.17, 0.08, 1.7, -0.78 + i * 0.045 if i < 2 else 0.62 + (i - 2) * 0.08, 0.7, 2.27 + j * 0.09, "tan", 0.03)
     m.round(0.62, 0.2, 0, 2.55, 2.34, "steel", "z", bevel=0.03)
-    m.round(0.5, 0.16, 0, 2.55, 2.5, "chrome", "z", bevel=0.03)
+    m.round(0.5, 0.16, 0, 2.55, 2.5, "chrome", "z", bevel=0.03, to="ladder1")
     for sec, (half, z, y0, y1) in enumerate(((0.47, 2.66, -3.3, 2.9), (0.36, 2.72, -3.55, 2.5))):
+        to = f"ladder{sec + 1}"
         for s in (-1, 1):
-            m.box(0.06, 0.09, y1 - y0, s * half, (y0 + y1) / 2, z, "chrome", 0.012)
-            m.box(0.045, 0.045, y1 - y0, s * half, (y0 + y1) / 2, z + 0.3, "chrome", 0.012)
+            m.box(0.06, 0.09, y1 - y0, s * half, (y0 + y1) / 2, z, "chrome", 0.012, to=to)
+            m.box(0.045, 0.045, y1 - y0, s * half, (y0 + y1) / 2, z + 0.3, "chrome", 0.012, to=to)
             n = 13
             for i in range(n):
                 a, b = y0 + (y1 - y0) * i / n, y0 + (y1 - y0) * (i + 1) / n
                 length = math.hypot(b - a, 0.28)
                 lean = math.atan2(0.28, b - a) * (1 if i % 2 else -1)
-                m.box(0.025, 0.025, length, s * half, (a + b) / 2, z + 0.16, "chrome", 0, turn=Matrix.Rotation(lean, 3, "X"))
+                m.box(0.025, 0.025, length, s * half, (a + b) / 2, z + 0.16, "chrome", 0, turn=Matrix.Rotation(lean, 3, "X"), to=to)
         for i in range(19):
-            m.round(0.02, half * 2, 0, y0 + 0.12 + i * (y1 - y0 - 0.2) / 18, z, "steel", sides=8)
+            m.round(0.02, half * 2, 0, y0 + 0.12 + i * (y1 - y0 - 0.2) / 18, z, "steel", sides=8, to=to)
     for s in (-1, 1):
-        m.round(0.07, 1.3, s * 0.25, 1.9, 2.55, "chrome", "y", sides=14)
+        m.round(0.07, 1.3, s * 0.25, 1.9, 2.55, "chrome", "y", sides=14, to="ladder1")
     m.box(0.55, 0.5, 0.45, 0.78, 2.6, 2.6, "steel", 0.04)
+    # The bucket at the end of the ladder, big enough for two.
+    by, bz = -4.08, 2.64
+    m.box(1.3, 0.06, 0.95, 0, by, bz, "steel", 0.02, to="bucket")
+    for z in (0.42, 0.78, 1.0):
+        for s in (-1, 1):
+            m.round(0.025, 0.95, s * 0.63, by, bz + z, "chrome", "y", sides=8, to="bucket")
+            m.round(0.025, 1.26, 0, by + s * 0.46, bz + z, "chrome", "x", sides=8, to="bucket")
+    for x in (-0.63, 0.63):
+        for y in (-0.46, 0.46):
+            m.round(0.03, 1.0, x, by + y, bz + 0.5, "chrome", "z", sides=8, to="bucket")
+    m.box(1.24, 0.4, 0.03, 0, by - 0.47, bz + 0.22, "red", 0.01, to="bucket")
+    for s in (-1, 1):
+        m.box(0.03, 0.4, 0.9, s * 0.64, by, bz + 0.22, "red", 0.01, to="bucket")
+        m.box(0.16, 0.12, 0.08, s * 0.5, by - 0.52, bz + 0.9, "lamp", 0.02, to="bucket")
     # Back: a warning pattern, lamps, a step and hand rails.
     m.box(2.08, 1.5, 0.02, 0, 3.39, 1.4, "yellow", 0)
     clip = lambda x: max(-1.04, min(1.04, x))
@@ -468,7 +504,7 @@ def plane():
     m.loft([ring(*s) for s in slices], "white")
     radius = lambda at: next(((a[1] + (b[1] - a[1]) * (at - a[0]) / (b[0] - a[0])), a[2] + (b[2] - a[2]) * (at - a[0]) / (b[0] - a[0])) for a, b in zip(slices, slices[1:]) if a[0] <= at <= b[0])
 
-    def skin(at0, at1, low, high, mat, lift=0.006, steps=6):
+    def skin(at0, at1, low, high, mat, lift=0.006, steps=6, to="body"):
         """A piece lying on the body between two angles, measured up from the side."""
         for s in (-1, 1):
             b = bmesh.new()
@@ -480,7 +516,20 @@ def plane():
             for p, q in zip(rows, rows[1:]):
                 for j in range(4):
                     b.faces.new((p[j], p[j + 1], q[j + 1], q[j]))
-            m.put(b, mat)
+            m.put(b, mat, to)
+
+    def spot(at, up_at, long, tall, mat, lift, to="riders"):
+        """A round shape lying on the body, for the people behind the windows."""
+        for s in (-1, 1):
+            b = bmesh.new()
+            r, up = radius(at)
+            ring = []
+            for i in range(16):
+                q = 2 * math.pi * i / 16
+                k = up_at + math.sin(q) * tall / r
+                ring.append(b.verts.new((s * math.cos(k) * (r + lift), y0 + at + math.cos(q) * long, axis + up + math.sin(k) * (r + lift))))
+            b.faces.new(ring)
+            m.put(b, mat, to)
     skin(1.0, 9.6, -0.2, -0.06, "trim", steps=24)
     skin(1.2, 9.2, -0.27, -0.235, "gold", steps=24)
     skin(0.52, 0.98, 0.42, 0.95, "glass", 0.008)
@@ -488,7 +537,16 @@ def plane():
     skin(1.05, 1.35, 0.3, 0.7, "glass", 0.008)
     for i in range(19):
         at = 2.15 + i * 0.27
-        skin(at, at + 0.13, 0.12, 0.36, "glass", 0.008, 2)
+        skin(at, at + 0.13, 0.12, 0.36, "cabin", 0.008, 2)
+        if i % 5 != 3:
+            face, shirt = f"face{i % 3 + 1}", f"shirt{i % 2 + 1}"
+            skin(at + 0.015, at + 0.115, 0.125, 0.18, shirt, 0.011, 1, "riders")
+            spot(at + 0.065, 0.25, 0.034, 0.043, "hair", 0.0115)
+            spot(at + 0.057, 0.238, 0.028, 0.036, face, 0.0125)
+    # The pilot, at the side window.
+    skin(1.12, 1.29, 0.31, 0.42, "white", 0.011, 1, "pilot")
+    spot(1.2, 0.5, 0.055, 0.07, "face3", 0.0115, "pilot")
+    skin(1.13, 1.265, 0.55, 0.6, "hair", 0.0125, 1, "pilot")
     for at in (1.55, 7.35):
         for d in (0, 0.42):
             skin(at + d, at + d + 0.014, -0.35, 0.62, "steel", 0.007, 1)

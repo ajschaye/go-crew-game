@@ -36,8 +36,7 @@ export type Drive = {
 /** What happened during one step, for the sounds. */
 export type Happened = { hit: boolean; tank: boolean; full: boolean; stopped: boolean };
 
-export function newDrive(levelNumber: number, seed = 1): Drive {
-  const level = LEVEL_LIST[levelNumber - 1]!;
+export function newDrive(levelNumber: number, seed = 1, level: Level = LEVEL_LIST[levelNumber - 1]!): Drive {
   const own = levelNumber * 1000 + seed;
   return {
     level, seed: own, traffic: new Traffic(level, own, 0),

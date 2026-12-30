@@ -1,24 +1,32 @@
 import type { WebGLRenderer } from 'three';
 import { Arrival } from './arrival.ts';
 import { loadPeople } from './assets.ts';
-import { sounds, speak } from './audio.ts';
+import { ambience, quiet, sounds, speak } from './audio.ts';
+import { keepAwake } from './awake.ts';
 import { button, h, heading } from './dom.ts';
 import { type Drive, leaveStop, newDrive, step } from './drive.ts';
 import type { Steering } from './input/steering.ts';
-import { current, press } from './job.ts';
+import { current, press, type StepId } from './job.ts';
+import { levelFor, type Mode } from './levels.ts';
+import { type Line, LINES } from './phrases.ts';
 import type { Settings } from './save.ts';
 import { DriveView } from './scene.ts';
 import { LEVELS, SKINS, type SkinId, stopKind, STOPS } from './skins.ts';
 
 const STRAIGHT_MS = 1200;
 const FADE_MS = 350;
+/** Long enough to hear somebody say thank you. */
+const THANKS_MS = 2800;
 /** Say again what to do when nothing has happened for this long. */
 const REMIND_SECONDS = 9;
-const SIGNAL_EVERY = 9;
+/** What the crew member answers when the work begins. */
+const ANSWERS: Partial<Record<StepId, Line>> = { open: 'Got it!', tool: 'Got it!', hose: 'Got it!', tank: 'Got it!', save: 'On my way!', off: 'Okay!', ramp: 'Okay!', on: 'Okay!' };
 const NO_TILT = 'No tilt here. Hold the left or right side of the screen to steer.';
 
 type Options = {
-  skin: SkinId; level: number; settings: Settings; steering: Steering; ui: HTMLElement; canvas: HTMLCanvasElement;
+  skin: SkinId; level: number; mode: Mode; settings: Settings; steering: Steering; ui: HTMLElement; canvas: HTMLCanvasElement;
+  /** Seconds that one frame may make up for. More than a blink only where the picture does not matter. */
+  catchUp: number;
   won: () => void; next: () => void; home: () => void;
 };
 
@@ -33,8 +41,6 @@ export class Play {
   /** Changes whenever the drive starts or stops, so a start that was interrupted knows to give up. */
   private run = 0;
   private toldGoal = false;
-  private signalAt = 0;
-  private screenLock: WakeLockSentinel | undefined;
   private notice = h('p', { class: 'notice' });
   private lives = h('output', { class: 'status lives' });
   private goal = h('output', { class: 'status goal' });
@@ -44,20 +50,37 @@ export class Play {
   private task: HTMLElement;
   private taskWord = '';
   private idle = 0;
+  /** What somebody in the scene is saying, over their head. */
+  private bubble = h('button', { class: 'bubble' });
+  private line: Line | null = null;
+  private bubbleLeft = 0;
+  /** A line that waits for the one before it. */
+  private soon: { line: Line; wait: number } | null = null;
+  private ring = h('div', { class: 'stick' }, h('div', {}));
 
   constructor(o: Options) {
     this.o = o;
-    this.drive = newDrive(o.level);
+    this.drive = this.fresh();
     this.view = new DriveView(o.skin, o.level, this.drive.level.weather);
     this.notice.setAttribute('role', 'status');
     this.hud = h('div', { class: 'hud' }, this.lives, this.goal, button('Stop', () => this.pause(), { class: 'red' }));
     this.task = h('div', { class: 'task' });
     this.task.hidden = true;
-    o.ui.replaceChildren(this.curtain, this.hud, this.task, this.notice, this.panel);
+    this.bubble.type = 'button';
+    this.bubble.hidden = this.ring.hidden = true;
+    // A tap on the words says them again.
+    this.bubble.addEventListener('click', () => this.line && this.talk(this.line));
+    this.goal.addEventListener('click', () => {
+      const step = this.arrival && current(this.arrival.job);
+      if (step) void speak(step.word);
+    });
+    o.ui.replaceChildren(this.curtain, this.ring, this.bubble, this.hud, this.task, this.notice, this.panel);
     // They are large, so they are fetched while the child is driving.
     void loadPeople().catch(() => {});
     this.say('');
   }
+
+  private fresh = (): Drive => newDrive(this.o.level, 1, levelFor(this.o.skin, this.o.mode, this.o.level));
 
   /** Call this straight from a tap, because iOS only asks for tilt permission then. */
   async go(): Promise<void> {
@@ -83,14 +106,7 @@ export class Play {
     void speak(this.toldGoal ? 'Go!' : SKINS[skin].collect);
     this.toldGoal = true;
     this.driving = true;
-    // Tilting does not count as touching, so without this the screen would dim in the middle of a drive.
-    try {
-      const lock = await navigator.wakeLock?.request('screen');
-      if (mine === this.run) this.screenLock = lock;
-      else void lock?.release();
-    } catch {
-      // Low power mode can refuse. The game still works.
-    }
+    void keepAwake(true);
   }
 
   pause(): void {
@@ -113,6 +129,7 @@ export class Play {
     this.arrival?.close();
     this.arrival = null;
     this.o.ui.classList.remove('at-stop');
+    quiet();
     this.view.dispose();
   }
 
@@ -123,10 +140,13 @@ export class Play {
   }
 
   frame(renderer: WebGLRenderer, seconds: number, elapsed: number, aspect: number): void {
-    const { steering, settings, skin } = this.o;
+    const { steering, settings, catchUp } = this.o;
+    this.hum(seconds);
     if (this.arrival) {
-      this.arrival.frame(renderer, seconds, Math.min(elapsed, 0.05), aspect);
+      this.arrival.frame(renderer, seconds, Math.min(elapsed, Math.min(catchUp, 0.25)), aspect);
       this.guide(elapsed);
+      this.showBubble(elapsed);
+      this.showStick();
       return;
     }
     // The sensor can start late. Tilt takes over as soon as it does.
@@ -134,22 +154,72 @@ export class Play {
     if (this.driving) {
       const { drive } = this;
       // A long pause between frames must not jump the vehicle through another.
-      const now = step(drive, steering.value, Math.min(elapsed, 0.05));
-      if (now.hit) sounds.bump();
-      if (now.tank) sounds.tank();
-      if (now.full) {
-        void speak('You got it all!');
-        this.tell('You got it all!', this.run);
-      }
-      if (drive.time > this.signalAt && drive.traffic.cars.some((c) => c.kind === 'pull' && drive.distance > c.turnStart && drive.distance < c.turnEnd)) {
-        this.signalAt = drive.time + SIGNAL_EVERY;
-        sounds[SKINS[skin].signal]();
+      let stopped = false;
+      for (let left = Math.min(elapsed, catchUp); left > 0 && !stopped; left -= 0.05) {
+        const now = step(drive, steering.value, Math.min(left, 0.05));
+        if (now.hit) sounds.bump();
+        if (now.tank) sounds.tank();
+        if (now.full) {
+          void speak('You got it all!');
+          this.tell('You got it all!', this.run);
+        }
+        stopped = now.stopped || (!!settings.hits && drive.hits >= settings.hits);
       }
       if (settings.hits && drive.hits >= settings.hits) this.lose();
-      else if (now.stopped) void this.arrive();
+      else if (stopped) void this.arrive();
     }
     this.showStatus();
     this.view.draw(renderer, this.drive, seconds, aspect);
+  }
+
+  /** The siren is on for the whole drive, and stays on, further away, while the crew works. */
+  private hum(seconds: number): void {
+    const { skin } = this.o;
+    const truck = skin === 'truck';
+    const { arrival, drive, driving } = this;
+    // Nothing but the engine while a panel asks something.
+    const waiting = !this.panel.hidden;
+    if (arrival) ambience({ tune: 'stop', siren: truck && !waiting ? 0.16 : 0, engine: { kind: skin, speed: 0, loud: 0.4 } }, seconds);
+    else ambience({ tune: waiting ? null : skin, siren: truck && !waiting ? 1 : 0, engine: { kind: skin, speed: driving ? Math.min(1, drive.speed / 28) : 0, loud: waiting ? 0.4 : 1 } }, seconds);
+  }
+
+  /** Somebody in the scene says a line. */
+  private talk(line: Line): void {
+    this.line = line;
+    this.bubble.textContent = line;
+    this.bubbleLeft = 4.5;
+    this.arrival?.talk(LINES[line], 2.5);
+    void speak(line).then((length) => {
+      if (this.line !== line || !length) return;
+      this.bubbleLeft = Math.max(3, length + 1.6);
+      this.arrival?.talk(LINES[line], length);
+    });
+  }
+
+  private showBubble(elapsed: number): void {
+    const { soon, bubble, line } = this;
+    if (soon && (soon.wait -= elapsed) <= 0) {
+      this.soon = null;
+      this.talk(soon.line);
+    }
+    this.bubbleLeft -= elapsed;
+    const head = line && this.bubbleLeft > 0 && this.panel.hidden ? this.arrival!.headOf(LINES[line]) : null;
+    bubble.hidden = !head;
+    if (!head) return;
+    const [w, high] = [bubble.offsetWidth, bubble.offsetHeight];
+    const x = Math.min(innerWidth - w - 16, Math.max(16, head.x - w / 2));
+    // Below the row at the top, and above the button at the bottom.
+    const y = Math.min(innerHeight - high - 120, Math.max(78, head.y - high - 18));
+    bubble.style.transform = `translate(${x}px, ${y}px)`;
+    bubble.style.setProperty('--tail', `${Math.min(w - 26, Math.max(26, head.x - x))}px`);
+  }
+
+  private showStick(): void {
+    const stick = this.arrival!.stick;
+    this.ring.hidden = !stick;
+    if (!stick) return;
+    this.ring.style.transform = `translate(${stick.x}px, ${stick.y}px)`;
+    (this.ring.firstElementChild as HTMLElement).style.transform = `translate(${stick.dx}px, ${stick.dy}px)`;
   }
 
   private showStatus(): void {
@@ -175,7 +245,7 @@ export class Play {
 
   private async arrive(): Promise<void> {
     this.stop();
-    const { skin, level, canvas } = this.o;
+    const { skin, level, canvas, mode, settings } = this.o;
     const kind = stopKind(skin, level, this.drive.leg);
     void speak(STOPS[kind]);
     this.hud.hidden = true;
@@ -193,7 +263,7 @@ export class Play {
       }
       if (mine !== this.run) return;
       this.say('');
-      this.arrival = new Arrival(skin, kind, level, this.drive.leg >= this.drive.level.stops, this.drive.level.weather, canvas);
+      this.arrival = new Arrival(skin, kind, level, this.drive.leg >= this.drive.level.stops, this.drive.level.weather, canvas, { hard: mode === 'hard', thumb: settings.walk === 'thumb' });
     });
     if (!there) return;
     const { control } = SKINS[skin];
@@ -210,6 +280,7 @@ export class Play {
     this.hud.hidden = false;
     this.taskWord = '';
     this.idle = 0;
+    this.goal.classList.add('says');
   }
 
   /** Shows and says what to do next, and offers the button once the crew member stands at the marker. */
@@ -235,16 +306,23 @@ export class Play {
       this.taskWord = key;
       this.idle = 0;
       set(this.goal, step.word);
-      if (fresh && job.mode === 'walk') void speak(step.word);
-      const act = () => press(job);
-      this.task.replaceChildren(...(near ? [button(step.word, act, { class: 'red big act' })] : []));
+      // The first line waits for the words of the button that was just pressed.
+      if (fresh && job.mode === 'walk' && job.count === 0) this.soon = { line: step.line, wait: job.index ? 0.7 : 1.1 };
+      const act = () => {
+        const answer = job.count ? undefined : ANSWERS[step.id];
+        if (!press(job)) return;
+        this.soon = null;
+        if (answer) this.talk(answer);
+      };
+      if (job.mode === 'watch' && step.after) this.talk(step.after);
+      this.task.replaceChildren(...(near ? [button(step.word, act, { class: 'red big act', quiet: true })] : []));
       if (job.mode === 'spray') this.say('Touch the fire!');
-      else this.say(near || job.mode !== 'walk' ? '' : 'Tap where to go.');
+      else this.say(near || job.mode !== 'walk' ? '' : this.o.settings.walk === 'thumb' ? 'Slide your thumb to walk.' : 'Tap where to go.');
       this.task.hidden = !near;
     }
     if (this.idle > REMIND_SECONDS && job.mode !== 'watch') {
       this.idle = 0;
-      void speak(near || job.mode === 'spray' ? step.word : 'Go to the light');
+      if (job.mode !== 'act') this.talk(step.line);
     }
   }
 
@@ -253,9 +331,10 @@ export class Play {
     this.hud.hidden = true;
     this.say('');
     sounds.win();
-    void speak('Thank you!');
+    this.soon = null;
+    this.talk(this.arrival!.job.thanks);
     const mine = this.run;
-    await new Promise((done) => setTimeout(done, 1500));
+    await new Promise((done) => setTimeout(done, THANKS_MS));
     if (mine !== this.run) return;
     leaveStop(this.drive);
     if (this.drive.phase === 'finished') {
@@ -268,6 +347,9 @@ export class Play {
         this.arrival?.close();
         this.arrival = null;
         this.o.ui.classList.remove('at-stop');
+        this.goal.classList.remove('says');
+        this.bubble.hidden = this.ring.hidden = true;
+        this.line = null;
       });
       if (back) void this.go();
     }, { class: 'red big' })], true);
@@ -287,9 +369,8 @@ export class Play {
     const { miss } = SKINS[this.o.skin];
     const again = button('Try again', () => {
       this.view.dispose();
-      this.drive = newDrive(this.o.level);
+      this.drive = this.fresh();
       this.view = new DriveView(this.o.skin, this.o.level, this.drive.level.weather);
-      this.signalAt = 0;
       void this.go();
     }, { class: 'red big' });
     this.ask([heading('Crash!'), button(miss, () => {}, { class: 'words' }), again, this.homeButton()]);
@@ -313,8 +394,7 @@ export class Play {
     this.task.hidden = true;
     this.driving = false;
     this.o.steering.releaseAll();
-    void this.screenLock?.release();
-    this.screenLock = undefined;
+    void keepAwake(false);
   }
 
   private tell(text: string, run: number): void {

@@ -3,8 +3,9 @@
 A 3D web game for kids. Drive a fire truck through big-city streets, or fly a plane between airports. Tilt the
 device to steer, collect what you need, then help people at each stop.
 
-**Status:** Stage 3 of [the plan](docs/PLAN.md). Both games have ten full levels with traffic, tanks and stops. At each stop the
-child walks a crew member around to put out a fire, help people after a crash, or look after an airplane's passengers.
+**Status:** all three stages of [the plan](docs/PLAN.md) are built. Both games have ten levels in an easy and a hard mode. At each stop
+the child and a partner put out a fire, save somebody with the ladder, help after a crash, or look after an airplane. There is
+also an endless drive for the smallest children.
 
 ## Run it
 
@@ -40,9 +41,12 @@ on the Vercel site.
 - `src/sky.ts` paints the sky and lights everything with it. `src/assets.ts` loads the models and surfaces.
 - `art/` holds the scripts that make those models and surfaces. See [art/README.md](art/README.md).
 - `src/phrases.ts` lists everything the game says. After a change, run `scripts/voice.py` to record it again.
+- `src/little.ts` is the endless drive for small children, with balloons and rainbows from `src/party.ts`.
+- `src/ladder.ts` moves the truck's ladder, and `src/gear.ts` makes the tools, bags and baggage belt.
+- `src/audio.ts` plays voices and music and makes the siren, engines and other sounds. `scripts/music.py` composes the music.
 
 ## Licence
 
 [MIT](LICENSE). The voice clips in `public/voice` were made with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M), a voice
-model under the Apache 2.0 licence. Three.js is under MIT. The people and their movements come from CC0 sources, listed in
+model under the Apache 2.0 licence. The music is original. Three.js is under MIT. The people and their movements come from CC0 sources, listed in
 [art/README.md](art/README.md).

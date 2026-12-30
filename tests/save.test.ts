@@ -6,7 +6,7 @@ const memory = (start: Record<string, string> = {}) => {
   const kept = new Map(Object.entries(start));
   return { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
 };
-const DEFAULTS = { feel: 'medium', hits: 3, timer: false, sound: true };
+const DEFAULTS = { feel: 'medium', hits: 3, timer: false, sound: true, music: true, walk: 'tap', seenSetup: false };
 
 describe('load', () => {
   it('starts empty with the default settings', () => {
@@ -32,7 +32,7 @@ describe('load', () => {
 
   it('keeps the good parts of a damaged save and limits the level count', () => {
     const text = '{"players":[{"picture":"dog","done":{"truck":99,"plane":"2"}}]}';
-    expect(load(memory({ 'go-crew.save': text })).players[0]).toEqual({ picture: 'dog', done: { truck: 10, plane: 0 } });
+    expect(load(memory({ 'go-crew.save': text })).players[0]).toEqual({ picture: 'dog', mode: 'easy', done: { truck: 10, plane: 0 }, doneHard: { truck: 0, plane: 0 } });
   });
 
   it('moves an old save from 1 hit to 3, but keeps 1 hit when it is chosen later', () => {
@@ -66,6 +66,18 @@ describe('load', () => {
 });
 
 describe('levels', () => {
+  it('are finished separately in easy and hard mode', () => {
+    const p = newPlayer('dog');
+    finish(p, 'truck', 1);
+    p.mode = 'hard';
+    expect(isOpen(p, 'truck', 2)).toBe(false);
+    finish(p, 'truck', 1);
+    finish(p, 'truck', 2);
+    p.mode = 'easy';
+    expect([p.done.truck, p.doneHard.truck]).toEqual([1, 2]);
+    expect(isOpen(p, 'truck', 3)).toBe(false);
+  });
+
   it('open one at a time, and a replay takes nothing away', () => {
     const p = newPlayer('dog');
     expect([1, 2].map((n) => isOpen(p, 'truck', n))).toEqual([true, false]);

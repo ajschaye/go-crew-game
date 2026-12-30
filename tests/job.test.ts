@@ -19,10 +19,10 @@ function doJob(job: Job, limit = 120): number {
   return time;
 }
 
-describe.each(['fire', 'crash', 'airport'] as const)('%s', (kind) => {
+describe.each(['fire', 'crash', 'rescue', 'airport'] as const)('%s', (kind) => {
   it('can be finished at every level, in under a minute and a half', () => {
-    for (let level = 1; level <= LEVELS; level++) for (const last of [false, true]) {
-      const job = newJob(kind, level, last);
+    for (let level = 1; level <= LEVELS; level++) for (const last of [false, true]) for (const hard of [false, true]) {
+      const job = newJob(kind, level, last, hard);
       expect(doJob(job)).toBeLessThan(90);
       expect(job.mode).toBe('done');
     }
@@ -51,7 +51,7 @@ describe.each(['fire', 'crash', 'airport'] as const)('%s', (kind) => {
 it('water only puts out the flames it reaches', () => {
   const job = newJob('fire', 10, true);
   expect(job.fires).toHaveLength(howManyFires(10));
-  job.index = 1;
+  job.index = 2;
   job.mode = 'spray';
   job.aim = { x: -9, y: 1 };
   for (let t = 0; t < 5; t += DT) stepJob(job, DT);
@@ -61,6 +61,20 @@ it('water only puts out the flames it reaches', () => {
 
 it('people only get on when there is another stop', () => {
   const words = (last: boolean) => newJob('airport', 5, last).steps.map((s) => s.id);
-  expect(words(false)).toEqual(['off', 'bags', 'on', 'close']);
-  expect(words(true)).toEqual(['off', 'bags', 'close']);
+  expect(words(false)).toEqual(['off', 'ramp', 'bags', 'load', 'on', 'close']);
+  expect(words(true)).toEqual(['off', 'ramp', 'bags', 'close']);
+});
+
+it('in hard mode a flame that was only half put out grows back', () => {
+  const job = newJob('fire', 3, true, true);
+  Object.assign(job, { index: 2, mode: 'spray' });
+  job.fires[0]!.life = 0.5;
+  for (let t = 0; t < 2; t += DT) stepJob(job, DT);
+  expect(job.fires[0]!.life).toBeGreaterThan(0.7);
+});
+
+it('in a rescue the fire comes first, then the air tank, then the ladder', () => {
+  const job = newJob('rescue', 3, true);
+  expect(job.steps.map((s) => s.id)).toEqual(['open', 'hose', 'spray', 'tank', 'bucket', 'save', 'seat', 'aid']);
+  expect(job.fires.every((f) => Math.abs(f.x - job.balcony!.x) > 2)).toBe(true);
 });

@@ -33,6 +33,17 @@ export function carX(c: Car, distance: number): number {
   return c.from + (c.to - c.from) * t * t * (3 - 2 * t);
 }
 
+/** The camera is this far behind the vehicle, with some to spare. */
+export const BEHIND = 18;
+/**
+ * Where the near end of a piece of street is drawn. Pieces lie end to end and run towards -z. One moves to the front of the
+ * line only when all of it is behind the camera.
+ */
+export function pieceAt(n: number, count: number, gap: number, distance: number): number {
+  const loop = count * gap;
+  return BEHIND + gap - ((((n * gap - distance) % loop) + loop) % loop);
+}
+
 /** A small repeatable random source (mulberry32), so a level is the same on every try. */
 export function random(seed: number): () => number {
   let a = seed >>> 0;

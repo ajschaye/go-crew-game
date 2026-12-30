@@ -13,6 +13,10 @@ export class Person extends Group {
   /** Places still to walk to, with the height of the ground there. */
   path: { x: number; y?: number; z: number }[] = [];
   speed = 1.5;
+  /** What to do when there is nowhere to walk, and which way to look then. */
+  rest: { move: string; face?: number } = { move: 'idle' };
+  /** Moves the hands for this many seconds more. */
+  talking = 0;
   private mixer: AnimationMixer;
   private actions = new Map<string, AnimationAction>();
   private now = '';
@@ -52,6 +56,18 @@ export class Person extends Group {
     this.now = name;
   }
 
+  /** False for the one the child controls, whose moves are chosen elsewhere. */
+  own = true;
+
+  private settle(): void {
+    if (this.rest.face !== undefined) this.face = this.rest.face;
+    this.play(this.talking > 0 && this.rest.move === 'idle' ? 'talk' : this.rest.move);
+  }
+
+  bone(name: string): Object3D {
+    return this.body.getObjectByName(name) ?? this.body;
+  }
+
   hand(side: 'L' | 'R'): Object3D {
     return this.body.getObjectByName(`DEF-hand${side}`) ?? this.body;
   }
@@ -59,6 +75,12 @@ export class Person extends Group {
   walkTo(...path: { x: number; y?: number; z: number }[]): this {
     this.path = path;
     return this;
+  }
+
+  /** Walks somewhere, and does something once there. */
+  go(path: { x: number; y?: number; z: number }[], move = 'idle', face?: number): this {
+    this.rest = { move, face };
+    return this.walkTo(...path);
   }
 
   update(dt: number): void {
@@ -70,8 +92,12 @@ export class Person extends Group {
       if (left < 0.03) this.path.shift();
       else this.position.add({ x: (dx / left) * move, y: (dy / left) * move, z: (dz / left) * move } as never);
       if (Math.hypot(dx, dz) > 0.05) this.face = Math.atan2(dx, dz);
-      this.play(this.path.length ? 'walk' : 'idle', this.path.length ? this.speed / 1.35 : 1);
+      if (this.path.length) this.play(this.speed > 2.2 ? 'run' : 'walk', this.speed > 2.2 ? this.speed / 3.2 : this.speed / 1.35);
+      else this.settle();
+    } else if (this.own) {
+      this.settle();
     }
+    this.talking = Math.max(0, this.talking - dt);
     let turn = (this.face - this.rotation.y) % (Math.PI * 2);
     if (turn > Math.PI) turn -= Math.PI * 2;
     if (turn < -Math.PI) turn += Math.PI * 2;

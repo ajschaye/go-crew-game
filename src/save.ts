@@ -1,4 +1,5 @@
 import { FEEL, type Feel } from './input/tilt.ts';
+import { type Mode, MODES } from './levels.ts';
 import { LEVELS, SKIN_IDS, type SkinId } from './skins.ts';
 
 export const PICTURES = {
@@ -10,9 +11,13 @@ export type Picture = keyof typeof PICTURES;
 export const HITS = [1, 3, 0] as const;
 export type Hits = (typeof HITS)[number];
 
-/** `done` counts the finished levels of each game. They are finished in order, so one number is enough. */
-export type Player = { picture: Picture; done: Record<SkinId, number> };
-export type Settings = { feel: Feel; hits: Hits; timer: boolean; sound: boolean };
+/** Counts the finished levels of each game. They are finished in order, so one number is enough. */
+export type Done = Record<SkinId, number>;
+/** Easy and hard levels are finished separately, so a change of mode never takes anything away. */
+export type Player = { picture: Picture; mode: Mode; done: Done; doneHard: Done };
+export type Settings = { feel: Feel; hits: Hits; timer: boolean; sound: boolean; music: boolean; walk: Walk; seenSetup: boolean };
+/** How a child moves the crew member at a stop: by tapping where to go, or by sliding a thumb. */
+export type Walk = 'tap' | 'thumb';
 export type Save = { players: [Player | null, Player | null]; settings: Settings };
 
 const KEY = 'go-crew.save';
@@ -26,19 +31,22 @@ const OLD_FEEL_KEY = 'go-crew.feel';
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const newPlayer = (picture: Picture): Player => ({ picture, done: { truck: 0, plane: 0 } });
+export const newPlayer = (picture: Picture): Player => ({ picture, mode: 'easy', done: { truck: 0, plane: 0 }, doneHard: { truck: 0, plane: 0 } });
+/** The levels that this child has finished in the mode they play in. */
+export const doneBy = (player: Player): Done => (player.mode === 'hard' ? player.doneHard : player.done);
 
 const isFeel = (v: unknown): v is Feel => typeof v === 'string' && Object.hasOwn(FEEL, v);
 const isPicture = (v: unknown): v is Picture => typeof v === 'string' && Object.hasOwn(PICTURES, v);
 const fields = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? { ...v } : {});
 
 function readPlayer(value: unknown): Player | null {
-  const { picture, done } = fields(value);
+  const { picture, mode, ...counts } = fields(value);
   if (!isPicture(picture)) return null;
   const player = newPlayer(picture);
-  for (const id of SKIN_IDS) {
-    const count = fields(done)[id];
-    if (Number.isInteger(count)) player.done[id] = Math.min(LEVELS, Math.max(0, count as number));
+  player.mode = MODES.find((m) => m === mode) ?? 'easy';
+  for (const part of ['done', 'doneHard'] as const) for (const id of SKIN_IDS) {
+    const count = fields(counts[part])[id];
+    if (Number.isInteger(count)) player[part][id] = Math.min(LEVELS, Math.max(0, count as number));
   }
   return player;
 }
@@ -65,6 +73,9 @@ export function load(store: Store = localStorage): Save {
       hits: HITS.find((h) => h === hits) ?? 3,
       timer: s.timer === true,
       sound: s.sound !== false,
+      music: s.music !== false,
+      walk: s.walk === 'thumb' ? 'thumb' : 'tap',
+      seenSetup: s.seenSetup === true,
     },
   };
 }
@@ -79,7 +90,8 @@ export function store(save: Save, to: Store = localStorage): void {
 
 /** Records a finished level. Playing an old one again changes nothing. */
 export function finish(player: Player, skin: SkinId, level: number): void {
-  player.done[skin] = Math.max(player.done[skin], level);
+  const done = doneBy(player);
+  done[skin] = Math.max(done[skin], level);
 }
 
-export const isOpen = (player: Player, skin: SkinId, level: number): boolean => level <= player.done[skin] + 1;
+export const isOpen = (player: Player, skin: SkinId, level: number): boolean => level <= doneBy(player)[skin] + 1;

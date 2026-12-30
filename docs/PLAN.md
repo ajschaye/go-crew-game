@@ -4,12 +4,12 @@
 
 | Topic | Decision |
 |---|---|
-| Players | Two kids, ages 5 and 7. They are fine with losing. |
+| Players | Two kids, ages 5 and 7, who are fine with losing, and a 2-year-old with a mode of their own. |
 | Platform | Web browser, built with Three.js. No Unity. Models made in Blender. |
 | Devices | iPad mini, and the 7.6-inch inner screen of the iPhone Duo. No keyboard. |
-| Steering | Tilt the device left and right. No up and down in the first version. |
+| Steering | Tilt the device left and right. No up and down. |
 | Skins | Fire truck and airplane, on one shared engine |
-| Levels | 10 per skin, each harder than the last |
+| Levels | 10 per skin, each harder than the last, in an easy and a hard mode |
 | Look | Realistic, age appropriate, no blood |
 | Reading | Very basic words in both skins. Tapping a word reads it aloud in a recorded, natural voice, so the 5-year-old can play too. |
 | Site and repo | `go-crew-game.vercel.app`, `ajschaye/go-crew-game`, private |
@@ -25,7 +25,7 @@ vehicle, scenery, traffic, pickup, sounds and list of tasks. The engine never ch
 | Vehicle | New York style quint (pump, water tank, hoses, ladder) in red and white, with Go Crew markings and no FDNY name or badge | Passenger plane, passengers visible behind the pilot |
 | Traffic | Most cars pull over for the siren; some are slow or stuck | Other planes to fly around |
 | Pickup | Water tanks | Fuel tanks |
-| At a stop | Fire or crash | Airport |
+| At a stop | Fire, crash or ladder rescue | Airport |
 | You control | Firefighter | Crew member |
 
 ## Rules
@@ -40,19 +40,38 @@ vehicle, scenery, traffic, pickup, sounds and list of tasks. The engine never ch
 - **Grown-up settings:** open by holding a button, so a quick tap does not reach them.
 - **Stops:** one in early levels, two or three in later ones.
 
+## Easy and hard
+
+A grown-up picks the mode for each child in the settings. Each mode keeps its own progress. The fire truck was too easy and the
+airplane a little too hard, so the two games start from different places.
+
+| | Easy | Hard |
+|---|---|---|
+| Fire truck | The first version | About twice as much traffic, a quicker pace, and more that is slow, stuck or cuts across. A flame that is not quite out grows back. |
+| Airplane | About a third less traffic than the first version, and a slower pace | The same as the fire truck |
+
+## Little kids
+
+One endless drive for the smallest children, in either vehicle. Everybody makes way, balloons pop, and every six balloons
+bring a rainbow. A tap is the horn. There is nothing to lose, no stop and nothing to read. Only holding the grown-up button ends it.
+
 ## Arrival scenes
 
-The player walks freely, with a thumb control. A glowing marker shows the next step.
+The player walks freely by tapping, or with a thumb control that a grown-up can turn on. A glowing marker shows the next step.
+A partner looks after themselves and does a part of the same job. The people in the scene do the talking, each with their own
+voice, and their words show over their heads.
 
-- **Fire:** tap "Control Firefighter", get the hose, spray until the fire is out.
-- **Crash:** tap "Control Firefighter", get the jaws of life, open the door, bring the person out, use the first aid
-  kit. No ambulance for now. People look shaken, with no blood.
-- **Airport:** park, open the door, help passengers off, unload luggage. If another stop follows, new passengers and
-  their luggage board before takeoff. At the last stop everyone gets off.
+- **Fire:** open the truck, get the hose, spray until the fire is out. The partner works the pump, then helps with the hose.
+- **Rescue:** somebody is stuck on a balcony away from the fire. Put out the fire, put on an air tank, and ride up in the ladder's bucket
+  while the partner works the ladder. Bring the person down and give first aid. The air tank is only worn here.
+- **Crash:** open the truck, get the jaws of life while the partner puts out cones, open the door, bring the person out, use the first aid
+  kit. No ambulance. People look shaken, with no blood.
+- **Airport:** open the door, help passengers off, start the conveyor belt and move the bags to the baggage car. If another stop
+  follows, new bags ride up the belt and new passengers board before takeoff. At the last stop everyone gets off.
 
 ## Levels
 
-The numbers are in `src/levels.ts`. The time is for a drive that misses no tanks.
+The numbers are in `src/levels.ts`, as the first version had them. The time is for a drive that misses no tanks.
 
 | Level | Stops | Tanks per leg | Weather | What is new | Time |
 |---|---|---|---|---|---|
@@ -69,11 +88,16 @@ The numbers are in `src/levels.ts`. The time is for a drive that misses no tanks
 
 A test drives every course without a hit, moving across the road slowly enough for a child to copy.
 
+## Sound
+
+The siren is on for the whole drive and quieter at a stop. The engine follows the speed. Each game, the stops and the little kids'
+drive have their own music. All of it steps back while somebody talks. Music and sound can be turned off separately.
+
 ## Controls on iPad and iPhone
 
 - iOS asks for permission before a page can read tilt. It needs HTTPS and a tap, so the Go button asks for it.
-- A web page cannot lock screen rotation on iOS. Tilting could flip the screen, so a parent screen will explain how to
-  turn on rotation lock.
+- A web page cannot lock screen rotation on iOS. Tilting could flip the screen, so the first screen tells a parent how to
+  turn on rotation lock and put the game on the home screen. The settings can show it again.
 - On the iPhone Duo's inner screen, the browser's screen angle is a quarter turn away from the tilt sensor's. The game
   works out which edge is the bottom from gravity instead.
 - Tilt sets a place across the road, so a level device brings the vehicle back to the middle.
@@ -101,3 +125,8 @@ Done when all 20 levels play from the home screen to the finish on both devices.
 
 The biggest risk is realistic models running smoothly on a tablet and phone. Stage 2 sets a size budget for models
 and tests on the real devices before all the art is made.
+
+**After Stage 3: what the kids said.** Easy and hard modes, the ladder rescue, a partner, voices in the scene, the baggage belt, a bigger
+airport, passengers in the windows, engine sounds and music, and the little kids' drive.
+
+Left out on purpose: flying up and down, and ambulances.

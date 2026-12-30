@@ -1,7 +1,9 @@
 import { sounds, speak } from './audio.ts';
 import type { Phrase } from './phrases.ts';
 
-type Props = { class?: string; label?: string; pressed?: boolean; disabled?: boolean };
+type Props = {
+  /** Does not say its words, because somebody in the scene is about to speak. */
+  quiet?: boolean; class?: string; label?: string; pressed?: boolean; disabled?: boolean };
 
 /** Makes an element with children. Text is always added as text, never as markup. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -20,7 +22,7 @@ export function button(words: Phrase, act: () => void, props: Props = {}, ...chi
   el.type = 'button';
   el.addEventListener('click', () => {
     sounds.tap();
-    void speak(words);
+    if (!props.quiet) void speak(words);
     act();
   });
   return el;

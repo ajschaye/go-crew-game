@@ -116,6 +116,14 @@ const STEEL = paint('#5c636a', 0.5, 0.5);
 const SHOPS = ['#6f1d1d', '#1d4a3a', '#1f3a5f', '#8a5a14', '#3f2a4d', '#22262b'];
 const NAMES = ['PIZZA', 'DELI', 'BAGELS', 'BOOKS', 'FLOWERS', 'TOYS', 'COFFEE', 'BAKERY'];
 
+let lastShop = 0;
+/** Never the same shop twice in a row. */
+function shopName(rand: () => number): string {
+  const pick = Math.floor(rand() * NAMES.length);
+  lastShop = pick === lastShop ? (pick + 3) % NAMES.length : pick;
+  return NAMES[lastShop]!;
+}
+
 /**
  * One building on the left (-1) or right (1). `front` is its street wall, and `z` its near corner. Plain parts go into
  * `parts`, to be joined later. The rest go into `block`.
@@ -141,7 +149,7 @@ function building(block: Group, parts: Group, side: number, front: number, z: nu
   parts.add(box(0.5, 0.75, length - 0.1, shop, at + side * 0.15, 2.95, middle), box(0.62, 0.12, length, STONE, at + side * 0.1, SHOP_HEIGHT, middle));
   parts.add(box(0.12, 2.1, 1, paint('#2a2017', 0.6), at + side * 0.12, 1.1, z - length + 1.2));
   if (rand() < 0.6) {
-    const sign = lettering(NAMES[Math.floor(rand() * NAMES.length)]!, '#f6ecd2', 3.2, 0.55);
+    const sign = lettering(shopName(rand), '#f6ecd2', 3.2, 0.55);
     sign.position.set(at - side * 0.12, 2.96, middle);
     sign.rotation.y = (-side * Math.PI) / 2;
     block.add(sign);
@@ -233,7 +241,7 @@ function city(weather: Weather): Place {
   const look: Look = { night, glass: shopGlass(night) };
   const wet = weather === 'rain' ? 0.28 : 0.93;
   const line = paint('#cfd0cc', 0.85);
-  const pieces = Array.from({ length: 3 }, (_, piece) => {
+  const pieces = Array.from({ length: 4 }, (_, piece) => {
     const rand = random(piece + 40);
     const parts = new Group();
     const block = new Group();
@@ -325,7 +333,7 @@ function sky(weather: Weather): Place {
   const gap = 60;
   const night = weather === 'night';
   const pictures = cloudPictures(weather);
-  const pieces = Array.from({ length: 4 }, (_, piece) => {
+  const pieces = Array.from({ length: 5 }, (_, piece) => {
     const rand = random(piece + 70);
     const group = new Group();
     for (let n = 0; n < (weather === 'rain' ? 12 : 7); n++) {
@@ -413,6 +421,7 @@ export const STOP_PLACES: Record<StopKind, (weather: Weather) => { group: Group;
     group.add(...flames);
     return { group, update: (seconds) => flames.forEach((f) => f.update(seconds)) };
   },
+  rescue: (weather) => STOP_PLACES.fire(weather),
   crash() {
     const group = new Group();
     const [one, two] = [TRAFFIC.truck('stuck', 2), TRAFFIC.truck('stuck', 5)];
@@ -431,12 +440,15 @@ export const STOP_PLACES: Record<StopKind, (weather: Weather) => { group: Group;
     const white = paint('#dcdedd', 0.9);
     group.add(
       ground('grass', 140, 200, 12, 0, -0.35, -10, { color: '#a9c27c' }), ground('asphalt', 20, 200, 9, 0, -0.03, -10, { normal: true, color: '#b9bcc0' }),
-      ground('asphalt', 26, 46, 9, 22, -0.02, -14, { normal: true, color: '#d4d6d8' }),
+      ground('asphalt', 26, 90, 9, 22, -0.02, -22, { normal: true, color: '#d4d6d8' }),
     );
     for (let z = -100; z < 80; z += 11) parts.add(box(0.5, 0.03, 6, white, 0, 0, z));
     for (const x of [-9, 9]) parts.add(box(0.3, 0.03, 198, white, x, 0, -10));
     for (let x = -6; x <= 6; x += 2) if (x) parts.add(box(1, 0.03, 9, white, x, 0, 60));
-    group.add(terminal(27, -16, Math.PI / 2), bake(parts));
+    const bridge = jetBridge(3.5);
+    bridge.position.set(24.5, 0, -30);
+    bridge.rotation.y = -Math.PI / 2;
+    group.add(terminal(30.5, -22, Math.PI / 2), bridge, bake(parts));
     return { group, update: () => {} };
   },
 };
@@ -454,33 +466,65 @@ export function cones(spots: [number, number][]): Group {
   return bake(parts);
 }
 
-/** The airport building: a glass front under a wide roof. `turn` faces it. */
+/** How wide the airport building is, and how far its front stands from its middle. */
+const TERMINAL = { wide: 74, front: 6 };
+
+/** The airport building: a tall glass hall under a curved roof, with gates along it and the control tower behind. `turn` faces it. */
 export function terminal(x: number, z: number, turn: number): Group {
   const g = new Group();
   const parts = new Group();
-  const [wall, frame] = [paint('#cfd3d6', 0.7), paint('#e9ebec', 0.4)];
-  const glass = new MeshStandardMaterial({ color: '#24404f', roughness: 0.06, metalness: 0.6 });
-  const front = new Mesh(new BoxGeometry(38, 6, 0.2), glass);
-  front.position.set(0, 3.6, 6);
-  g.add(front);
-  parts.add(box(38, 7, 11.8, wall, 0, 3.5, 0), box(41, 0.5, 15, frame, 0, 7.25, 0.6), box(41, 0.18, 15.2, paint('#17417e', 0.4), 0, 6.95, 0.6), box(38.4, 0.6, 0.5, wall, 0, 0.3, 6.05));
-  for (let n = -19; n <= 19; n += 2) parts.add(box(0.12, 6.2, 0.18, frame, n, 3.6, 6.12));
-  for (const y of [2.6, 4.6]) parts.add(box(38, 0.1, 0.16, frame, 0, y, 6.12));
+  const [wall, frame, blue, dark] = [paint('#cfd3d6', 0.7), paint('#eef0f1', 0.4), paint('#17417e', 0.4), paint('#33383d', 0.8)];
+  const glass = new MeshStandardMaterial({ color: '#2b4d5f', roughness: 0.06, metalness: 0.6 });
+  const { wide, front } = TERMINAL;
+  // Ground floor, then the great hall over it.
+  parts.add(box(wide, 4.2, 12, wall, 0, 2.1, 0), box(wide + 0.6, 0.5, 13.4, frame, 0, 4.4, 0.4), box(wide, 8, 11.6, wall, 0, 8.6, -0.2));
+  const hall = new Mesh(new BoxGeometry(wide - 1, 7.6, 0.2), glass);
+  hall.position.set(0, 8.6, front - 0.1);
+  g.add(hall);
+  for (let n = -(wide / 2) + 1; n <= wide / 2 - 1; n += 3) parts.add(box(0.16, 7.8, 0.26, frame, n, 8.6, front));
+  for (const y of [6.6, 8.6, 10.6]) parts.add(box(wide - 1, 0.12, 0.2, frame, 0, y, front));
+  // Doors and lit windows of the ground floor.
+  for (let n = -(wide / 2) + 4; n < wide / 2 - 2; n += 8) {
+    parts.add(box(3, 3, 0.1, dark, n, 1.5, front + 0.02), box(0.1, 3, 0.14, frame, n, 1.5, front + 0.05), box(3.3, 0.2, 0.3, frame, n, 3.1, front + 0.05));
+    parts.add(box(2, 1, 0.08, glow('#ffe9b8'), n + 4, 2.4, front + 0.02));
+  }
+  // The roof is a wide wave that hangs over the front.
+  const roof = new Mesh(new CylinderGeometry(20, 20, wide + 5, 36, 1, false, -0.47, 0.94).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), frame);
+  roof.position.set(0, -4.6, 0.8);
+  parts.add(roof, box(wide + 5.1, 0.35, 0.4, blue, 0, 13.2, 9.8));
+  for (let n = -wide / 2 + 3; n <= wide / 2 - 3; n += 11.3) {
+    const post = box(0.3, 9.4, 0.3, frame, n, 8.8, 8);
+    post.rotation.x = 0.36;
+    parts.add(post);
+  }
   // Control tower.
-  const tower = new Mesh(new CylinderGeometry(1.4, 1.9, 15, 20), wall);
-  tower.position.set(14, 7.5, -9);
-  const cab = new Mesh(new CylinderGeometry(3.1, 2.3, 2.6, 12), glass);
-  cab.position.set(14, 16.3, -9);
-  const lid = new Mesh(new CylinderGeometry(3.3, 3.3, 0.4, 12), frame);
-  lid.position.set(14, 17.8, -9);
-  parts.add(tower, lid);
+  const tower = new Mesh(new CylinderGeometry(1.7, 2.6, 27, 24), wall);
+  tower.position.set(16, 13.5, -11);
+  const neck = new Mesh(new CylinderGeometry(4, 1.8, 2.6, 24), frame);
+  neck.position.set(16, 27.8, -11);
+  const cab = new Mesh(new CylinderGeometry(4.6, 3.8, 3.2, 16), glass);
+  cab.position.set(16, 30.6, -11);
+  const lid = new Mesh(new CylinderGeometry(4.9, 4.9, 0.5, 24), frame);
+  lid.position.set(16, 32.4, -11);
+  parts.add(tower, neck, lid, box(0.14, 4.5, 0.14, frame, 16, 34.6, -11), box(0.35, 0.35, 0.35, glow('#ff4b3a'), 16, 36.9, -11));
   g.add(cab, bake(parts));
-  const sign = lettering('AIRPORT', '#17417e', 11, 1.7);
-  sign.position.set(-6, 8.4, 6.6);
+  const sign = lettering('AIRPORT', '#17417e', 17, 2.8);
+  sign.position.set(-8, 15.9, 6.4);
   g.add(sign);
   g.position.set(x, 0, z);
   g.rotation.y = -turn;
   return g;
+}
+
+/** The covered walkway from the building to a plane's door. It runs along +z from the building. */
+export function jetBridge(length: number): Group {
+  const g = new Group();
+  const [white, dark, blue] = [paint('#dfe3e6', 0.5), paint('#23272b', 0.8), paint('#17417e', 0.4)];
+  g.add(box(2.6, 2.6, length, white, 0, 5.6, length / 2), box(2.64, 0.3, length, blue, 0, 4.6, length / 2), box(3.4, 3, 2.4, white, 0, 5.6, length + 0.6), box(2, 2.2, 0.1, dark, 0, 5.5, length + 1.82));
+  for (let z = 2; z < length - 1; z += 2.4) for (const x of [-1.32, 1.32]) g.add(box(0.04, 0.9, 1.6, dark, x, 6, z));
+  for (const x of [-0.9, 0.9]) g.add(box(0.3, 4.3, 0.3, dark, x, 2.2, length - 1));
+  g.add(box(2.6, 0.7, 0.7, dark, 0, 0.36, length - 1));
+  return bake(g);
 }
 /** A see-through patch of light on the road from the headlights. */
 export function headlightBeam(): Mesh {

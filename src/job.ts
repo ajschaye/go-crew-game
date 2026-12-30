@@ -1,25 +1,31 @@
 /** The rules of a stop: where the crew member can walk, and what to do in which order. No drawing, so it can be tested alone. */
-import type { Phrase } from './phrases.ts';
+import type { Line, Word } from './phrases.ts';
 import type { StopKind } from './skins.ts';
 
 export type Spot = { x: number; z: number };
 type Box = { x0: number; x1: number; z0: number; z1: number };
-export type StepId = 'hose' | 'spray' | 'help' | 'seat' | 'tool' | 'door' | 'aid' | 'off' | 'bags' | 'on' | 'close';
+export type StepId = 'open' | 'hose' | 'spray' | 'tool' | 'door' | 'help' | 'seat' | 'aid' | 'tank' | 'bucket' | 'save' | 'off' | 'ramp' | 'bags' | 'load' | 'on' | 'close';
 export type Step = {
-  id: StepId; word: Phrase; at: Spot;
+  id: StepId; word: Word; at: Spot;
+  /** What somebody in the scene says when the step begins, and once its work is done. */
+  line: Line; after?: Line;
   /** Seconds that the work takes, and how often it is done. */
   secs: number; times?: number;
   /** Seconds to watch what happens next. */
   watch?: number;
+  /** In the bucket, where there is nowhere to walk. */
+  aboard?: boolean;
 };
 export type Fire = { x: number; y: number; life: number };
 export type Job = {
-  kind: StopKind; steps: Step[]; index: number; bounds: Box; blocks: Box[];
+  kind: StopKind; hard: boolean; steps: Step[]; thanks: Line; index: number; bounds: Box; blocks: Box[];
   x: number; z: number; face: number; moving: boolean; to: Spot | null;
   mode: 'walk' | 'act' | 'spray' | 'watch' | 'done';
   /** Seconds spent in this mode, and how often the work of this step is done. */
   time: number; count: number;
   fires: Fire[]; aim: { x: number; y: number } | null;
+  /** The balcony where somebody is stuck. */
+  balcony: { x: number; y: number } | null;
 };
 
 const SPEED = 3.4;
@@ -29,65 +35,97 @@ const BODY = 0.4;
 const HOSE_REACH = 1.5;
 /** Seconds of water that one flame needs. */
 const SOAK = 1.1;
+/** In hard mode a flame that is not quite out grows back, this much a second. */
+const REGROW = 0.14;
 
-const WINDOWS = [[3.75, 0], [1.25, 1], [6.25, 1], [3.75, 2], [-1.25, 0], [6.25, 0], [1.25, 2], [8.75, 1], [-1.25, 1]] as const;
+const WINDOWS = [[3.75, 0], [1.25, 1], [6.25, 1], [3.75, 2], [6.25, 0], [1.25, 2], [8.75, 1], [6.25, 2], [8.75, 0], [-1.25, 0], [-1.25, 1]] as const;
 /** The top of the shops, and the height of a floor, as drawn in places.ts. */
-const windowSill = (floor: number) => 3.4 + floor * 3.25 + 0.75;
+const floorAt = (floor: number) => 3.4 + floor * 3.25;
 
-export const howManyFires = (level: number) => Math.min(WINDOWS.length, 3 + Math.ceil(level / 2));
+export const howManyFires = (level: number, hard = false) => Math.min(WINDOWS.length, 3 + Math.ceil(level / 2) + (hard ? 2 : 0));
 export const howManyPeople = (level: number) => Math.min(6, 2 + Math.ceil(level / 2));
-/** From this level on, somebody has to be helped out of the building too. */
-const RESCUE_LEVEL = 4;
 
 const TRUCK: Box = { x0: -12.2, x1: -4.8, z0: -3.1, z1: -0.9 };
-const BY_THE_TRUCK = { x: -3.7, z: -1.6 };
+/** In front of the compartment that holds the tools, and behind the truck where people can sit. */
+const COMPARTMENT = { x: -8.35, z: 0.1 };
+const BACK_STEP = { x: -3.7, z: -1.6 };
+/** Where the bucket comes down to the street. */
+export const BUCKET = { x: 0.4, z: 0.6 };
 
-export function newJob(kind: StopKind, level: number, last: boolean): Job {
-  const base = { kind, index: 0, face: 0, moving: false, to: null, mode: 'walk', time: 0, count: 0, fires: [], aim: null } as const;
+const flames = (count: number, floors = 3): Fire[] =>
+  WINDOWS.filter(([, floor]) => floor < floors).slice(0, count).map(([x, floor]) => ({ x, y: floorAt(floor) + 0.75, life: 1 }));
+
+const HOSE: Step = { id: 'hose', word: 'Get the hose', line: "Grab the hose! I'll turn on the water.", at: COMPARTMENT, secs: 1.4 };
+const SPRAY: Step = { id: 'spray', word: 'Spray the fire', line: 'Water is on! Spray the fire!', at: { x: 2.6, z: -1.6 }, secs: 0 };
+const CARE: Step[] = [
+  { id: 'seat', word: 'Sit here', line: "Bring them to the truck. I'll get the first aid bag.", at: BACK_STEP, secs: 1 },
+  { id: 'aid', word: 'First aid', line: 'Nice and gentle. Put on a bandage.', at: BACK_STEP, secs: 1.3, times: 2 },
+];
+const openTruck = (line: Line): Step => ({ id: 'open', word: 'Open the truck', line, at: COMPARTMENT, secs: 1.3 });
+
+export function newJob(kind: StopKind, level: number, last: boolean, hard = false): Job {
+  const base: Omit<Job, 'steps' | 'thanks' | 'x' | 'z' | 'bounds' | 'blocks'> = {
+    kind, hard, index: 0, face: 0, moving: false, to: null, mode: 'walk', time: 0, count: 0, fires: [], aim: null, balcony: null,
+  };
+  const street = { ...base, x: -5.2, z: 2, blocks: [TRUCK] };
   if (kind === 'fire') {
-    const steps: Step[] = [
-      { id: 'hose', word: 'Get the hose', at: BY_THE_TRUCK, secs: 1.4 },
-      { id: 'spray', word: 'Spray the fire', at: { x: 2.6, z: -1.6 }, secs: 0 },
-    ];
-    if (level >= RESCUE_LEVEL) {
-      steps.push({ id: 'help', word: 'Help them out', at: { x: 0.4, z: -5.6 }, secs: 1.4 }, { id: 'seat', word: 'Sit here', at: BY_THE_TRUCK, secs: 1 });
-    }
     return {
-      ...base, steps, x: -5.4, z: 1.6, bounds: { x0: -11, x1: 10, z0: -6.6, z1: 4.5 }, blocks: [TRUCK],
-      fires: WINDOWS.slice(0, howManyFires(level)).map(([x, floor]) => ({ x, y: windowSill(floor), life: 1 })),
+      ...street, bounds: { x0: -11, x1: 10, z0: -6.6, z1: 4.5 }, thanks: 'Great work, partner! The fire is out.',
+      steps: [openTruck('Come on, partner! Open the truck.'), HOSE, SPRAY], fires: flames(howManyFires(level, hard)),
+    };
+  }
+  if (kind === 'rescue') {
+    const floor = level >= 6 || hard ? 2 : 1;
+    // The fire is in the windows below and beside the balcony, never in the one that somebody stands at.
+    const fires = flames(20).filter((f) => f.x > 0).slice(0, 2 + Math.ceil(level / 3) + (hard ? 2 : 0));
+    return {
+      ...street, bounds: { x0: -11, x1: 10, z0: -6.6, z1: 4.5 }, thanks: 'Thank you! You saved me!', fires,
+      balcony: { x: -1.25, y: floorAt(floor) + 0.3 },
+      steps: [
+        openTruck('Someone is stuck up there! First, we put out the fire. Open the truck.'), HOSE, SPRAY,
+        { id: 'tank', word: 'Get the air tank', line: "The fire is out, but it's still smoky up there. Put on your air tank.", at: COMPARTMENT, secs: 1.5 },
+        { id: 'bucket', word: 'Get in the bucket', line: "Get in the bucket. I'll work the ladder!", after: 'Going up! Hold on tight.', at: { x: BUCKET.x, z: BUCKET.z + 1.1 }, secs: 0.8, watch: 6.5 },
+        { id: 'save', word: 'Help them out', line: "Help! I'm stuck up here!", after: 'Coming down, nice and slow.', at: BUCKET, secs: 1.6, watch: 7, aboard: true },
+        ...CARE,
+      ],
     };
   }
   if (kind === 'crash') {
     return {
-      ...base, fires: [], x: -5.4, z: 1.6, bounds: { x0: -11, x1: 9, z0: -6, z1: 4.5 },
+      ...street, bounds: { x0: -11, x1: 9, z0: -6, z1: 4.5 }, thanks: 'Thank you for saving me!',
       blocks: [TRUCK, { x0: 0.95, x1: 5.65, z0: -3.6, z1: -1.65 }, { x0: -1.9, x1: 0.95, z0: -5.4, z1: -2.2 }],
       steps: [
-        { id: 'tool', word: 'Get the tool', at: BY_THE_TRUCK, secs: 1.4 },
-        { id: 'door', word: 'Open the door', at: { x: 2.9, z: -0.75 }, secs: 2.4 },
-        { id: 'help', word: 'Help them out', at: { x: 2.9, z: -0.75 }, secs: 1.4 },
-        { id: 'seat', word: 'Sit here', at: BY_THE_TRUCK, secs: 1 },
-        { id: 'aid', word: 'First aid', at: BY_THE_TRUCK, secs: 1.3, times: 2 },
+        openTruck('Somebody needs our help. Open the truck.'),
+        { id: 'tool', word: 'Get the tool', line: "Get the big cutters. I'll put out the cones.", at: COMPARTMENT, secs: 1.4 },
+        { id: 'door', word: 'Open the door', line: 'The door is stuck. Cut it open!', at: { x: 2.9, z: -0.75 }, secs: 1.6, times: hard ? 3 : 2 },
+        { id: 'help', word: 'Help them out', line: "Help! I can't get out!", at: { x: 2.9, z: -0.75 }, secs: 1.4 },
+        ...CARE,
       ],
     };
   }
   const people = howManyPeople(level);
+  const ramp = { x: -5, z: 3.9 };
   const steps: Step[] = [
-    { id: 'off', word: 'Open the door', at: { x: -5.7, z: 4.4 }, secs: 1.2, watch: 5 + people },
-    { id: 'bags', word: 'Get the bags', at: { x: -5, z: 1.2 }, secs: 1.1, times: 3 },
+    { id: 'off', word: 'Open the door', line: 'Everyone wants to get off. Open the door!', at: { x: -5.9, z: 4.6 }, secs: 1.2, watch: 5 + people },
+    { id: 'ramp', word: 'Start the ramp', line: 'Now the bags. Start the ramp!', at: ramp, secs: 1, watch: 3.2 },
+    { id: 'bags', word: 'Get the bags', line: 'Here they come! Put them on the cart.', at: ramp, secs: 1.1, times: 3, watch: last ? 0.8 : 5 },
   ];
   // After the last stop nobody gets on.
-  if (!last) steps.push({ id: 'on', word: 'Let the people on', at: { x: -10.2, z: 4.6 }, secs: 1, watch: 9 + people });
-  steps.push({ id: 'close', word: 'Close the door', at: { x: -5.7, z: 4.4 }, secs: 1.2 });
+  if (!last) steps.push(
+    { id: 'load', word: 'Load the bags', line: 'More bags are here! Put them on the ramp.', at: ramp, secs: 1.1, times: 3, watch: 2.5 },
+    { id: 'on', word: 'Let the people on', line: 'Time to get on. Let them up the stairs!', at: { x: -10.2, z: 4.6 }, secs: 1, watch: 9 + people },
+  );
+  steps.push({ id: 'close', word: 'Close the door', line: 'All done! Close the door.', at: { x: -5.9, z: 4.6 }, secs: 1.2 });
   return {
-    ...base, fires: [], steps, x: -3.6, z: 5.6, bounds: { x0: -15, x1: 1, z0: 0.6, z1: 7.5 },
-    blocks: [{ x0: -8.9, x1: -6.7, z0: -2, z1: 3.6 }, { x0: -3.6, x1: -1.4, z0: 3.6, z1: 5 }],
+    ...base, steps, thanks: 'Thank you, crew! Ready to fly.', x: -4.2, z: 5.8, bounds: { x0: -15, x1: 1, z0: 0.6, z1: 7.5 },
+    blocks: [{ x0: -8.9, x1: -6.7, z0: -2, z1: 3.6 }, { x0: -5.6, x1: -4.4, z0: -2, z1: 3.1 }, { x0: -3.6, x1: -1.4, z0: 3.6, z1: 5 }],
   };
 }
 
 export const current = (job: Job): Step | undefined => job.steps[job.index];
 export const isNear = (job: Job): boolean => {
   const step = current(job);
-  return job.mode === 'walk' && !!step && Math.hypot(step.at.x - job.x, step.at.z - job.z) < NEAR;
+  return job.mode === 'walk' && !!step && (!!step.aboard || Math.hypot(step.at.x - job.x, step.at.z - job.z) < NEAR);
 };
 
 /** Starts the work at the marker. Does nothing when it is too far away. */
@@ -107,7 +145,7 @@ export function stepJob(job: Job, dt: number, push: Spot | null = null): StepId 
   const step = current(job);
   if (!step || job.mode === 'done') return null;
   if (job.mode === 'walk') {
-    walk(job, dt, push);
+    if (!step.aboard) walk(job, dt, push);
     return null;
   }
   if (job.mode === 'watch') {
@@ -116,8 +154,10 @@ export function stepJob(job: Job, dt: number, push: Spot | null = null): StepId 
   }
   if (job.mode === 'spray') {
     const { aim } = job;
-    if (aim) for (const fire of job.fires) {
-      if (Math.hypot(fire.x - aim.x, fire.y + 0.8 - aim.y) < HOSE_REACH) fire.life = Math.max(0, fire.life - dt / SOAK);
+    for (const fire of job.fires) {
+      const wet = aim && Math.hypot(fire.x - aim.x, fire.y + 0.8 - aim.y) < HOSE_REACH;
+      if (wet) fire.life = Math.max(0, fire.life - dt / SOAK);
+      else if (job.hard && fire.life > 0) fire.life = Math.min(1, fire.life + REGROW * dt);
     }
     if (job.fires.some((f) => f.life > 0)) return null;
     job.aim = null;
@@ -141,6 +181,8 @@ export function stepJob(job: Job, dt: number, push: Spot | null = null): StepId 
 }
 
 function next(job: Job): void {
+  // The bucket sets the crew member down where it stands.
+  if (current(job)?.aboard) Object.assign(job, { x: BUCKET.x, z: BUCKET.z + 1.1 });
   job.index += 1;
   job.count = 0;
   job.time = 0;

@@ -20,7 +20,7 @@ export type Level = {
   weather: Weather;
 };
 
-/** The whole difficulty curve. Change the numbers here, then run the tests: they drive every level. */
+/** The base of every level, and what the fire truck has in easy mode. Change the numbers here, then run the tests: they drive every level. */
 export const LEVEL_LIST: Level[] = [
   { stops: 1, tanks: 3, speed: 15.0, rest: 2.5, crowd: 0.35, mix: { pull: 3, slow: 1 }, weather: 'day' },
   { stops: 1, tanks: 4, speed: 15.8, rest: 2.4, crowd: 0.42, mix: { pull: 2, slow: 2 }, weather: 'day' },
@@ -34,3 +34,36 @@ export const LEVEL_LIST: Level[] = [
   { stops: 3, tanks: 8, speed: 22.5, rest: 1.7, crowd: 0.78, mix: { pull: 1, slow: 3, stuck: 3, change: 3 }, weather: 'night' },
 ];
 export const LEVELS = LEVEL_LIST.length;
+
+/** Each child has their own. */
+export const MODES = ['easy', 'hard'] as const;
+export type Mode = (typeof MODES)[number];
+
+/** Traffic that the player meets each second, on average. A third more or less of this feels like a third harder or easier. */
+export const traffic = (l: Level): number => (l.crowd * 4) / l.rest;
+
+/** Two thirds of the traffic, a slower pace, and fewer vehicles that stand still or cut across. */
+function gentler(l: Level): Level {
+  const { stuck, change, ...rest } = l.mix;
+  return {
+    ...l, tanks: Math.max(3, l.tanks - 1), speed: l.speed * 0.85, rest: l.rest * 1.22, crowd: l.crowd * 0.8,
+    mix: { ...rest, pull: (rest.pull ?? 0) + 1, ...(stuck && { stuck: stuck / 2 }), ...(change && { change: change / 2 }) },
+  };
+}
+
+/** Twice the traffic, at a quicker pace, and most of it stays in the way. */
+function harder(l: Level): Level {
+  return {
+    ...l, tanks: l.tanks + 1, speed: l.speed * 1.2, rest: l.rest * 0.62, crowd: Math.min(0.92, l.crowd * 1.25),
+    mix: { pull: 1, slow: 2, stuck: 2, change: 2, ...(l.mix.change && { change: 3 }) },
+  };
+}
+
+export function levelFor(skin: 'truck' | 'plane', mode: Mode, number: number): Level {
+  const base = LEVEL_LIST[number - 1]!;
+  if (mode === 'hard') return harder(base);
+  return skin === 'plane' ? gentler(base) : base;
+}
+
+/** The endless drive for the smallest children. Everybody makes way, and there is no stop to reach. */
+export const LITTLE_LEVEL: Level = { stops: 1, tanks: Infinity, speed: 11, rest: 2.6, crowd: 0.3, mix: { pull: 1 }, weather: 'day' };

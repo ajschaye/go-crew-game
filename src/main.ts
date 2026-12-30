@@ -1,12 +1,13 @@
 import './style.css';
 import { NeutralToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
 import { loadDrive, loadHeroes } from './assets.ts';
-import { loadVoice, setSound } from './audio.ts';
+import { loadVoice, setMusic, setSound } from './audio.ts';
 import { screenAngle, Steering } from './input/steering.ts';
 import { FEEL } from './input/tilt.ts';
+import { Little } from './little.ts';
 import { Play } from './play.ts';
 import { finish, load, type Player, store } from './save.ts';
-import { grownUpScreen, levelScreen, loadingScreen, pickScreen, pictureScreen, whoScreen } from './screens.ts';
+import { grownUpScreen, levelScreen, loadingScreen, pickScreen, pictureScreen, setupScreen, whoScreen } from './screens.ts';
 import { Showroom } from './showroom.ts';
 import type { SkinId } from './skins.ts';
 
@@ -27,10 +28,14 @@ renderer.shadowMap.type = PCFShadowMap;
 const save = load();
 const steering = new Steering(canvas);
 const showroom = new Showroom();
-let play: Play | null = null;
+let play: Play | Little | null = null;
+/** For the browser tests, which run on machines without a graphics chip. The game runs at full speed but is hardly drawn. */
+const coarse = query.has('coarse');
+const catchUp = coarse ? 1 : 0.05;
 
 function applySettings(): void {
   steering.feel = save.settings.feel;
+  setMusic(save.settings.music);
   setSound(save.settings.sound);
 }
 applySettings();
@@ -54,13 +59,23 @@ function who(): void {
       },
       back: who,
     })),
+    little: () => show(pickScreen(null, { pick: (skin) => void startLittle(skin), back: who })),
     grownUps: () => show(grownUpScreen(save, {
       changed() {
         store(save);
         applySettings();
       },
+      setup,
       back: who,
     })),
+  }));
+}
+
+function setup(): void {
+  show(setupScreen(() => {
+    save.settings.seenSetup = true;
+    store(save);
+    who();
   }));
 }
 
@@ -84,18 +99,30 @@ async function keepTrying(get: () => Promise<unknown>): Promise<void> {
 let ready = false;
 /** The last level that was asked for, so that an earlier one still loading does not start. */
 let asked = 0;
-async function start(player: Player, skin: SkinId, level: number): Promise<void> {
+/** True once everything for a drive is here, unless the player has gone elsewhere meanwhile. */
+async function fetched(skin: SkinId): Promise<boolean> {
   const mine = ++asked;
   if (!ready) {
     show(loadingScreen(), skin);
     asked = mine;
     await keepTrying(loadDrive);
     ready = true;
-    if (mine !== asked) return;
   }
+  return mine === asked;
+}
+
+async function startLittle(skin: SkinId): Promise<void> {
+  if (!(await fetched(skin))) return;
+  play?.close();
+  play = new Little({ skin, steering, ui, canvas, catchUp, home: who });
+  void play.go();
+}
+
+async function start(player: Player, skin: SkinId, level: number): Promise<void> {
+  if (!(await fetched(skin))) return;
   play?.close();
   play = new Play({
-    skin, level, steering, ui, canvas, settings: save.settings,
+    skin, level, mode: player.mode, steering, ui, canvas, catchUp, settings: save.settings,
     won() {
       finish(player, skin, level);
       store(save);
@@ -126,7 +153,8 @@ void keepTrying(loadHeroes).then(() => {
   void loadDrive().catch(() => {});
 });
 addEventListener('click', loadVoice, { once: true, capture: true });
-who();
+if (save.settings.seenSetup) who();
+else setup();
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 let last = performance.now();
@@ -148,16 +176,25 @@ function lower(): void {
   renderer.setPixelRatio(sharpness);
   renderer.setSize(innerWidth, innerHeight, false);
 }
-// The browser tests run on machines without a graphics chip.
-if (query.has('coarse')) {
+if (coarse) {
   renderer.shadowMap.enabled = false;
   sharpness = 0.2;
   renderer.setPixelRatio(sharpness);
+  const draw = renderer.render.bind(renderer);
+  let count = 0;
+  renderer.render = (scene, camera) => {
+    if (count++ % 12 === 0) draw(scene, camera);
+  };
 }
 requestAnimationFrame(function frame(now) {
   const elapsed = Math.max(0.001, (now - last) / 1000);
   last = now;
   const aspect = innerWidth / innerHeight;
+  // A new size empties the picture, so this comes before drawing. After it, the screen would flash blank.
+  if (slow > 1.5) {
+    slow = 0;
+    lower();
+  }
   if (play) {
     play.frame(renderer, now / 1000, elapsed, aspect);
     canvas.dataset.x = play.drive.x.toFixed(2);
@@ -167,10 +204,6 @@ requestAnimationFrame(function frame(now) {
   fps += (1 / elapsed - fps) * 0.05;
   // A smooth picture matters more than a sharp one, so give up some sharpness on a device that cannot keep up.
   slow = play && fps < 45 ? slow + elapsed : 0;
-  if (slow > 1.5) {
-    slow = 0;
-    lower();
-  }
   sinceReadout += elapsed;
   if (debug && sinceReadout > 0.2) {
     sinceReadout = 0;

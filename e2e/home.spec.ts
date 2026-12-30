@@ -16,6 +16,9 @@ const noTilt = (page: Page) => page.addInitScript(() => {
 
 test('each child picks a picture and finds it again after a restart', async ({ page }) => {
   await page.goto('/?coarse');
+  // A parent sees how to set up the device first, and only once.
+  await expect(page.getByText('Lock the rotation')).toBeVisible();
+  await press(page, 'Done');
   await press(page, 'Player 1, new');
   await press(page, 'lion');
   await expect(page.getByRole('button', { name: 'Fire Truck' })).toBeVisible();
@@ -90,7 +93,7 @@ test('the child walks the firefighter by touch, and aims the water', async ({ pa
   const { width, height } = page.viewportSize()!;
   await page.touchscreen.tap(width * 0.7, height * 0.72);
   await expect.poll(async () => (await job()).x - before.x).toBeGreaterThan(1);
-  await page.evaluate(() => Object.assign((window as unknown as { job: () => Job }).job(), { index: 1, mode: 'spray' }));
+  await page.evaluate(() => Object.assign((window as unknown as { job: () => Job }).job(), { index: 2, mode: 'spray' }));
   await page.mouse.move(width / 2, height / 2);
   await page.mouse.down();
   await expect.poll(async () => (await job()).aim).not.toBeNull();
@@ -100,6 +103,90 @@ test('the child walks the firefighter by touch, and aims the water', async ({ pa
   await expect(page.getByRole('button', { name: 'Stopped' })).toBeVisible();
   await press(page, 'Home');
   await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
+});
+
+test('a rescue goes from the hose to the ladder to first aid, and the people in the scene do the talking', async ({ page }) => {
+  await noTilt(page);
+  await seed(page, { done: 2 });
+  await page.goto('/?debug&coarse');
+  await openLevel(page, 'Fire Truck', 3);
+  await skipToStop(page);
+  const heard = page.evaluate(() => new Promise<string[]>((done) => {
+    const lines = new Set<string>();
+    const watch = setInterval(() => {
+      const bubble = document.querySelector<HTMLElement>('.bubble');
+      if (bubble && !bubble.hidden) lines.add(bubble.textContent!);
+      if (document.querySelector('.panel:not([hidden])')?.textContent?.includes('You did it!')) {
+        clearInterval(watch);
+        done([...lines]);
+      }
+    }, 30);
+  }));
+  await doStop(page);
+  await expect(page.getByRole('button', { name: 'You did it!' })).toBeVisible();
+  expect((await heard).join()).toContain('You saved me!');
+});
+
+test('hard mode has its own levels, and easy mode keeps what was done', async ({ page }) => {
+  await seed(page, { done: 4 });
+  await page.goto('/?coarse');
+  await hold(page, 1500);
+  await press(page, 'Hard');
+  await press(page, 'Back');
+  await press(page, 'Player 1, dog');
+  await press(page, 'Fire Truck');
+  await expect(page.getByRole('button', { name: 'Level 1, open' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Level 2, locked' })).toBeVisible();
+  await press(page, 'Back');
+  await press(page, 'Back');
+  await hold(page, 1500);
+  await press(page, 'Easy');
+  await press(page, 'Back');
+  await press(page, 'Player 1, dog');
+  await press(page, 'Fire Truck');
+  await expect(page.getByRole('button', { name: 'Level 5, open' })).toBeVisible();
+});
+
+for (const game of ['Fire Truck', 'Airplane']) test(`a small child can drive on and on, and only holding gets out: ${game}`, async ({ page }) => {
+  await noTilt(page);
+  await seed(page);
+  await page.goto('/?debug&coarse');
+  await press(page, 'Little kids');
+  await press(page, game);
+  type Little = { distance: number; phase: string; x: number; traffic: { tanks: { at: number; x: number; got: boolean }[] } };
+  const far = () => page.evaluate(() => (window as unknown as { drive: () => Little | undefined }).drive()?.distance ?? 0);
+  await expect.poll(far).toBeGreaterThan(20);
+  await expect.poll(async () => {
+    await page.evaluate(() => {
+      const d = (window as unknown as { drive: () => Little }).drive();
+      const next = d.traffic.tanks.find((t) => !t.got && t.at > d.distance);
+      if (next) Object.assign(d, { x: next.x, distance: next.at - 1 });
+    });
+    return page.locator('.balloons').textContent();
+  }).toContain('🎈🎈');
+  await page.touchscreen.tap(400, 400);
+  await hold(page, 200);
+  await expect(page.locator('.balloons')).toBeVisible();
+  await hold(page, 1500);
+  await expect(page.getByRole('button', { name: 'Player 1, dog' })).toBeVisible();
+});
+
+test('a child can walk with a thumb instead of tapping', async ({ page }) => {
+  await noTilt(page);
+  await seed(page, { settings: { walk: 'thumb' } });
+  await page.goto('/?debug&coarse');
+  await openLevel(page);
+  await skipToStop(page);
+  await press(page, 'Control Firefighter');
+  const x = () => page.evaluate(() => (window as unknown as { job: () => { x: number } }).job().x);
+  const before = await x();
+  await page.mouse.move(150, 500);
+  await page.mouse.down();
+  await page.mouse.move(210, 500);
+  await expect.poll(x).toBeGreaterThan(before + 1);
+  await expect(page.locator('.stick')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator('.stick')).toBeHidden();
 });
 
 test('a locked level does not start', async ({ page }) => {
@@ -126,6 +213,7 @@ test('one hit restarts the level when the setting says so', async ({ page }) => 
 
 test('a quick tap does not open the grown-up settings, and holding does', async ({ page }) => {
   await page.goto('/?debug&coarse');
+  await press(page, 'Done');
   await hold(page, 200);
   await page.waitForTimeout(1300);
   await expect(page.getByRole('button', { name: 'Player 1, new' })).toBeVisible();

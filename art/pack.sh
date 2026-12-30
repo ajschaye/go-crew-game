@@ -9,8 +9,8 @@ for file in "$1"/*.glb; do
     truck|plane|van|sedan|taxi|suv) $tool meshopt "$file" "$2/$name.glb" --level medium >/dev/null ;;
     *)
       $tool weld "$file" "/tmp/$$-$name.glb" >/dev/null
-      # The firefighter and the crew member are seen close up, so they keep more detail.
-      case $name in firefighter|crew) ratio=0.7 ;; *) ratio=0.45 ;; esac
+      # The people the child works with are seen close up, so they keep more detail.
+      case $name in firefighter|partner|crew) ratio=0.7 ;; *) ratio=0.45 ;; esac
       $tool simplify "/tmp/$$-$name.glb" "/tmp/$$-$name.glb" --ratio $ratio --error 0.002 >/dev/null
       $tool meshopt "/tmp/$$-$name.glb" "$2/$name.glb" --level medium >/dev/null
       rm "/tmp/$$-$name.glb" ;;
