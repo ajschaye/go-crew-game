@@ -31,7 +31,9 @@ export function bake(model: Group): Group {
     shape.deleteAttribute('uv');
     const { r, g, b } = material.color as Color;
     const { count } = shape.getAttribute('position');
-    shape.setAttribute('color', new Float32BufferAttribute(Array.from({ length: count }, () => [r, g, b]).flat(), 3));
+    const colours = new Float32BufferAttribute(count * 3, 3);
+    for (let i = 0; i < count; i++) colours.setXYZ(i, r, g, b);
+    shape.setAttribute('color', colours);
     (material instanceof MeshBasicMaterial ? lamps : lit).push(shape);
   });
   if (lit.length) {

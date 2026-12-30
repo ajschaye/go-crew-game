@@ -5,7 +5,7 @@ See the [Go Crew! 2 preview guide](docs/GO-CREW-2.md) for Crew Base, the new con
 A 3D web game for kids. Drive a fire truck through big-city streets, or fly a plane between airports. Tilt the
 device to steer, collect what you need, then help people at each stop.
 
-Pick a picture and tap **Crew Base** to try the rescue boat, helicopter, station and hangar searches, practice stops, and custom missions. Personal gear, badges and the latest six rescue photos stay on the device. See the [original plan](docs/PLAN.md) for the first three stages.
+Pick a picture and tap **Crew Base** to try the rescue boat, helicopter, station and hangar games, practice stops, and custom missions with up to three stops. Personal gear, badges and the latest six rescue photos stay on the device. See the [original plan](docs/PLAN.md) for the first three stages.
 
 Both games have ten levels in an easy and a hard mode. At each stop
 the child and a partner put out a fire, save somebody with the ladder, help after a crash, or look after an airplane. There is
@@ -19,6 +19,8 @@ You need Node 22.12 or later.
 npm ci
 npm run dev
 ```
+
+Use `npm run portable` to build a single file at `portable/Go-Crew-2.html`. This embeds game assets and skips service worker installation. Browsers may restrict motion or saving for files opened directly. The HTTPS preview is best for a tablet.
 
 Add `?debug` to the address to see the tilt readings and frame rate. On a computer, steer with the left and right arrow keys. Tilt needs a phone or tablet and an HTTPS address, so test it
 on the Vercel site.

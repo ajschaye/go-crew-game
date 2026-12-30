@@ -1,4 +1,4 @@
-import type { Trip } from './crew.ts';
+import type { Season, Trip } from './crew.ts';
 import { Group, Mesh, type Scene, Vector3 } from 'three';
 import { action } from './controls.ts';
 import { radio, sounds } from './audio.ts';
@@ -19,12 +19,13 @@ export class Assignment {
   private tools = new Group();
   private pulse = 0;
   private busy = false;
+  private cart?: Group;
   private pump?: Group;
   private moving?: Group;
   private pipe?: Mesh<HoseGeometry>;
   private hydrate = false;
   private filter = false;
-  constructor(scene: Scene, job: Job, level: number, activity?: Trip['activity']) {
+  constructor(scene: Scene, job: Job, level: number, activity?: Trip['activity'], leg = 1, season?: Season) {
     scene.add(this.tools);
     const add = (id: string, extra: Omit<Extra, 'at'>) => {
       const at = job.steps.findIndex((s) => s.id === id);
@@ -49,6 +50,37 @@ export class Assignment {
         },
       });
     if (job.kind === 'airport') {
+      if (level >= 5 && season !== 'Holiday') {
+        const cart = new Group();
+        const items = [
+          ['🧸', '🧢', '⚽'],
+          ['🍎', '🥛', '🥪'],
+          ['🎻', '🎺', '🥁'],
+          ['🧣', '🧤', '🧥'],
+          ['🐱', '🐶', '🐰'],
+          ['🏀', '🛹', '🚲'],
+        ];
+        const group = (level - 5 + leg - 1) % items.length;
+        const choices = items[group]!;
+        const target = choices[(level + leg + Number(job.hard)) % 3]!;
+        const labels = ['Return', 'Pack', 'Load', 'Find', 'Help', 'Load'];
+        const name = labels[group] + ' ' + target;
+        cart.add(box(2, 0.17, 1, navy, 0, 0.45, 0), box(1.62, 1.24, 0.78, gold, 0, 1.12, 0));
+        for (const side of [-1, 1])
+          for (const z of [-0.35, 0.35]) {
+            const tire = cylinder(navy, 0.22, 0.15, side * 0.77, 0.22, z);
+            tire.rotation.x = Math.PI / 2;
+            cart.add(tire);
+          }
+        const tag = lettering(target, '#123865', 0.99, 0.99);
+        tag.position.set(0, 1.15, 0.41);
+        cart.add(tag);
+        cart.position.set(-5.85, 0, 6.4);
+        cart.visible = false;
+        this.cart = cart;
+        this.tools.add(cart);
+        add('ramp', { label: name, choices, match: target, icon: target, action: sounds.chime });
+      }
       if (level >= 2) {
         const ground = new Group();
         const front = box(2.3, 1.55, 2.3, gold, 0, 1.32, 0.7);
@@ -172,11 +204,13 @@ export class Assignment {
   private indicator?: HTMLProgressElement;
   update(job: Job, dt: number) {
     const assignment = this.active(job);
+    if (this.cart) this.cart.visible = current(job)?.id === 'ramp' && !!assignment;
     if (this.pump) this.pump.visible = current(job)?.id === 'close' && !!assignment;
     if (this.moving) this.moving.visible = current(job)?.id === 'bags' && !!assignment;
     if (!assignment || !this.busy) return;
     this.pulse = Math.min(1, this.pulse + dt * (this.pipe ? 0.52 : 1.05));
     if (this.indicator) this.indicator.value = this.pulse;
+    if (this.cart?.visible) this.cart.position.x = -5.85 - 5 * this.pulse * this.pulse;
     if (this.moving?.visible) {
       this.moving.position.set(-5.75 - 2 * this.pulse, 0.5 + Math.sin(this.pulse * Math.PI) * 1.2, 4.9 - this.pulse);
     }

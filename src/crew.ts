@@ -40,15 +40,24 @@ export type Trip = {
   weather: Weather;
   season: Season;
   kind: StopKind;
+  stops?: StopKind[];
   activity: 'tour' | 'practice' | 'custom' | 'team' | 'pet' | 'storm';
 };
 export type Stats = {
+  teamwork: number;
   missions: number;
   people: number;
   fires: number;
   flights: number;
   clean: number;
   night: number;
+  boatDone: number;
+  boatHard: number;
+  heliDone: number;
+  heliHard: number;
+  pets: number;
+  supplies: number;
+  drills: number;
   sea: number;
   air: number;
   number: number;
@@ -59,12 +68,20 @@ export type Stats = {
   favorite?: Trip;
 };
 export const blank = (): Stats => ({
+  teamwork: 0,
   missions: 0,
   people: 0,
   fires: 0,
   flights: 0,
   clean: 0,
   night: 0,
+  boatDone: 0,
+  boatHard: 0,
+  heliDone: 0,
+  heliHard: 0,
+  pets: 0,
+  supplies: 0,
+  drills: 0,
   sea: 0,
   air: 0,
   number: 1,
@@ -82,6 +99,7 @@ export function readStats(value: unknown) {
     if (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0)
       stats[key] = Math.min(n, key === 'number' ? 99 : key === 'suit' || key === 'color' ? 3 : 999999);
   }
+  for (const key of ['boatDone', 'boatHard', 'heliDone', 'heliHard'] as const) stats[key] = Math.min(10, stats[key]);
   if (raw.feel === 'gentle' || raw.feel === 'quick' || raw.feel === 'medium') stats.feel = raw.feel;
   if (Array.isArray(raw.photos))
     stats.photos = raw.photos
@@ -90,12 +108,23 @@ export function readStats(value: unknown) {
   if (isTrip(raw.favorite)) {
     const { skin, level, weather, season, kind, activity } = raw.favorite;
     stats.favorite = { skin, level, weather, season, kind, activity };
+    if (raw.favorite.stops) stats.favorite.stops = [...raw.favorite.stops];
   }
   return stats;
 }
 function isTrip(value: unknown): value is Trip {
   if (!value || typeof value !== 'object') return false;
-  const { skin, level, weather, season, kind, activity } = value as Trip;
+  const { skin, level, weather, season, kind, activity, stops } = value as Trip;
+  if (
+    stops !== undefined &&
+    (activity === 'tour' ||
+      !Array.isArray(stops) ||
+      stops.length < 1 ||
+      stops.length > 3 ||
+      stops[0] !== kind ||
+      stops.some((k) => (skin === 'plane' ? k !== 'airport' : !['crash', 'rescue', 'fire'].includes(k))))
+  )
+    return false;
   return (
     Number.isInteger(level) &&
     level >= 1 &&

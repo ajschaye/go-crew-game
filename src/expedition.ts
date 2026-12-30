@@ -1,27 +1,21 @@
-import {
-  Group,
-  Mesh,
-  MeshStandardMaterial,
-  PerspectiveCamera,
-  PlaneGeometry,
-  Raycaster,
-  Scene,
-  TorusGeometry,
-  Vector2,
-  Vector3,
-  type WebGLRenderer,
-} from 'three';
+import { Group, Mesh, PerspectiveCamera, Raycaster, Scene, TorusGeometry, Vector2, Vector3, type WebGLRenderer } from 'three';
 import { bake, glow } from './bake.ts';
 import { buoy, wash, waterfront } from './port.ts';
 import { boatModel, heliModel } from './fleet.ts';
 import { box, lettering, paint, VEHICLES } from './models.ts';
-import { cat, cylinder, depot, gold, navy, red, white } from './depot.ts';
+import { cat, cylinder, depot, gold, navy, red, silver, white } from './depot.ts';
 import { Person } from './person.ts';
 import { lightUp, useSky } from './sky.ts';
-import { disposeScene, withoutShadows } from './scene.ts';
+import { seaSurface } from './tide.ts';
+import { Drill } from './drill.ts';
+import { MarineEquipment } from './marine.ts';
+import { Highlights } from './replay.ts';
+import { patrols, directions, heading, taskName, type Call } from './patrol.ts';
+import { drops, disposeScene, withoutShadows } from './scene.ts';
 import { airTank, hoseRoll, suitcase, trolley } from './gear.ts';
 import type { Expedition } from './base.ts';
 import { h } from './dom.ts';
+import { tags } from './missions.ts';
 import { action } from './controls.ts';
 import { ambience, quiet, radio, sounds } from './audio.ts';
 import type { Steering } from './input/steering.ts';
@@ -35,9 +29,12 @@ type Options = {
   ui: HTMLElement;
   steering: Steering;
   home: () => void;
-  rescued: () => void;
+  route: number;
+  hard: boolean;
+  again: (route: number) => void;
+  rescued: (call: Call) => void;
+  complete: (photo?: string) => void;
 };
-const sea = '#097a97';
 /** Side missions have their own rules, so a harbor rescue cannot change campaign progress. */
 export class Outing {
   drive = { x: 0 };
@@ -47,12 +44,24 @@ export class Outing {
   private o: Options;
   private craft = new Group();
   private target = new Group();
-  private water = new Mesh(
-    new PlaneGeometry(190, 260, 64, 98).rotateX(-Math.PI / 2),
-    new MeshStandardMaterial({ color: sea, roughness: 0.24, metalness: 0.28 }),
-  );
+  private water?: ReturnType<typeof seaSurface>;
   private walking: Person | null = null;
-  private visitor: Person | null = null;
+  private visitors: Person[] = [];
+  private get visitor() {
+    return this.visitors[Math.min(this.stage, 2)]!;
+  }
+  private get course() {
+    return patrols[this.o.route - 1]!;
+  }
+  private get call() {
+    return this.course.calls[Math.min(2, this.stage)]!;
+  }
+  private equipment?: MarineEquipment;
+  private rain?: ReturnType<typeof drops>;
+  private highlights = new Highlights();
+  private nextSound = 0;
+  private raft = new Group();
+  private drift = 0;
   private beacon = new Group();
   private world = new Group();
   private sign = h('div', { class: 'status' });
@@ -63,14 +72,19 @@ export class Outing {
   private ended = false;
   private clock = 0;
   private stage = 0;
+  private get label() {
+    return (this.stage + this.o.route) % tags.length;
+  }
+  private choosing = false;
   private reached = false;
   private rescueTime = 0;
   private rotor?: Group;
   private cable = new Group();
   private ring = buoy();
   private foam?: ReturnType<typeof wash>;
-  private lastWave = -1;
+
   private tail?: Group;
+  private drill?: Drill;
   private visit = 0;
   private points: Vector3[] = [];
   private collected = new Set<number>();
@@ -82,10 +96,11 @@ export class Outing {
   }
   constructor(o: Options) {
     this.o = o;
-    lightUp(this.scene, 'day', { side: 18, ahead: 28, behind: 12 }, 155);
+    lightUp(this.scene, this.course.weather, { side: 18, ahead: 28, behind: 12 }, 155);
     this.sign.classList.add('repeat');
     this.sign.onclick = () => radio(this.sign.textContent ?? '');
     this.panel.hidden = true;
+    this.task.classList.add('outing');
     const hud = h(
       'div',
       { class: 'hud' },
@@ -118,27 +133,49 @@ export class Outing {
     const items = airport ? [suitcase('#e94136'), trolley('#fab527'), suitcase('#2465c0')] : [airTank(), hoseRoll(), cat()];
     this.walking = new Person(airport ? 'crew' : 'firefighter', 0, 4);
     this.scene.add(this.walking);
+    const search = new Group();
+    g.add(search);
+    const training = () => {
+      this.visit = 0;
+      this.task.hidden = false;
+      this.panel.hidden = true;
+      this.ended = false;
+      this.o.steering.releaseAll();
+      void keepAwake(true);
+      search.visible = false;
+      this.drill = new Drill(
+        g,
+        this.walking!,
+        airport,
+        this.o.hard,
+        this.task,
+        (s) => this.tell(s),
+        (s) => this.finish(s),
+      );
+    };
+    this.train = action(airport ? 'Load the carts' : 'Target practice', training, 'chip', airport ? '🧳' : '🎯');
     this.tell('Find all three • 0 / 3');
     const labels = airport ? ['Bag', 'Cart', 'Lost bag'] : ['Air tank', 'Hose', 'Cat'];
     items.forEach((obj, i) => {
       const x = (i - 1) * 5.1,
         z = i === 1 ? 1.4 : 2;
       obj.position.set(x, i === 1 && airport ? 0 : 0.48, z);
-      g.add(obj);
-      g.add(box(2.45, 0.66, 0.05, navy, x, 1.62, z - 0.055));
+      search.add(obj);
+      search.add(box(2.45, 0.66, 0.05, navy, x, 1.62, z - 0.055));
       const word = lettering(labels[i]!, '#fff', 2, 0.43);
       word.position.set(x, 1.62, z);
       const ring = new Mesh(new TorusGeometry(0.85, 0.055, 6, 36), glow('#ffc700'));
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(x, 0.07, z);
       ring.name = 'ring' + i;
-      g.add(word, ring);
+      search.add(word, ring);
       this.points.push(new Vector3(x, 0, z + 0.65));
     });
     this.o.canvas.addEventListener(
       'pointerdown',
       (e) => {
         if (this.paused || this.ended) return;
+        if (this.drill) return this.drill.tap(e.clientX, e.clientY, this.camera);
         const point = new Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
         const ray = new Raycaster();
         ray.setFromCamera(point, this.camera);
@@ -151,6 +188,7 @@ export class Outing {
       },
       { signal: this.signal.signal },
     );
+    this.task.append(this.train);
     this.task.append(
       action(
         'Look around',
@@ -162,10 +200,13 @@ export class Outing {
       ),
     );
   }
+  private train?: HTMLButtonElement;
   private harbor() {
     const g = this.world;
-    this.water.position.z = -114;
-    g.add(this.water);
+    this.water = seaSurface(this.course.weather === 'rain');
+    g.add(this.water.surface);
+    const night = this.course.weather === 'night';
+    const lit = glow('#ffdd8c');
     const port = new Group(),
       rng = random(247);
     for (const side of [-1, 1]) {
@@ -175,7 +216,19 @@ export class Outing {
           x = side * (25 + rng() * 9),
           z = 8 - i * 5.7;
         port.add(box(5, tall, 5, paint(['#627e98', '#c39076', '#d4c8b9'][i % 3]!), x, tall / 2, z));
-        for (let j = 1; j < tall; j += 1.6) port.add(box(0.1, 0.72, 4.6, navy, x - side * 2.51, j, z));
+        for (let j = 1; j < tall; j += 1.6) {
+          for (let k = -1; k <= 1; k++) {
+            const window = night && (i * 17 + k + Math.round(j * 4)) % 5 < 2 ? lit : navy;
+            port.add(box(0.1, 0.72, 1.15, window, x - side * 2.51, j, z + k * 1.55));
+          }
+        }
+        if (i % 3 === 0) {
+          port.add(
+            box(1.6, 1.2, 1.6, navy, x, tall + 0.56, z),
+            cylinder(silver, 0.08, 3, x, tall + 1.5, z),
+            box(0.19, 0.21, 0.19, glow('#ff5543'), x, tall + 3.03, z),
+          );
+        }
         if (i % 3 === 0) port.add(box(8, 0.55, 1.6, paint('#9a7153'), side * 17, 0.45, z));
       }
       for (let j = 0; j < 15; j++) {
@@ -200,10 +253,12 @@ export class Outing {
     this.craft.add(this.cable);
     const raft = new Mesh(new TorusGeometry(1, 0.24, 10, 32), paint('#f15812'));
     raft.rotation.x = -Math.PI / 2;
-    this.target.add(raft, cylinder(navy, 0.95, 0.16, 0, 0, 0));
-    this.visitor = new Person('woman');
-    this.visitor.talking = 4;
-    this.target.add(this.visitor);
+    this.raft.add(raft, cylinder(navy, 0.95, 0.16, 0, 0, 0));
+    this.target.add(this.raft);
+    this.visitors = [new Person('woman'), new Person('grandpa'), new Person('man')];
+    this.target.add(...this.visitors);
+    this.equipment = new MarineEquipment(this.scene, this.target, this.course.weather === 'night');
+    if (this.course.weather === 'rain') this.scene.add((this.rain = drops()));
     this.beacon.add(new Mesh(new TorusGeometry(1.24, 0.09, 8, 32), glow('#ffcf23')));
     this.beacon.position.y = 3.4;
     this.target.add(this.beacon);
@@ -218,14 +273,19 @@ export class Outing {
     this.reached = false;
     this.rescueTime = 0;
     this.forward = 0;
-    this.target.position.set([-4, 4, -2][this.stage]!, 0.27, -38);
+    this.drift = 0;
+    this.target.position.set(heading(this.course, this.stage, 0, this.heli), 0.27, -38);
+    this.equipment!.setCall(this.call, this.label);
+    this.choosing = false;
+    this.raft.visible = this.call === 'raft' || this.call === 'pet';
+    this.visitors.forEach((v) => (v.visible = false));
     this.world.position.z = this.stage * 34;
     this.beacon.position.y = 2.9;
     this.visitor!.talking = 4;
     this.visitor!.position.set(0, 0, 0);
-    this.visitor!.visible = true;
+    this.visitor!.visible = this.call === 'raft';
     this.beacon.visible = true;
-    this.tell('Reach the raft • ' + (this.stage + 1) + ' / 3');
+    this.tell(directions[this.call] + ' • ' + (this.stage + 1) + ' / 3');
     this.task.replaceChildren(
       action(
         'View',
@@ -238,60 +298,96 @@ export class Outing {
     );
   }
   private seaFrame(dt: number) {
+    if (this.rain) {
+      this.rain.position.y = -((this.clock * 33) % 12);
+      if (dt && this.clock > this.nextSound) {
+        sounds.rain();
+        this.nextSound = this.clock + 1.05;
+      }
+    }
     const t = this.clock,
       x = this.drive;
     const steer = this.o.steering.value;
     const move = steer.by === 'place' ? Math.max(-1, Math.min(1, (steer.amount * 5 - x.x) * 2)) : steer.amount;
-    if (!this.rescueTime) x.x = Math.min(5.5, Math.max(-5.5, x.x + move * dt * 6));
-    this.forward = Math.min(34, this.forward + dt * 4.8);
+    if (!this.rescueTime && !this.choosing) x.x = Math.min(5.5, Math.max(-5.5, x.x + move * dt * 6));
+    this.forward = Math.min(34, this.forward + dt * (this.o.hard ? 6.4 : 4.8));
+    if (!this.rescueTime && !this.ended && !calm() && this.forward < 34) {
+      this.drift += dt;
+      this.target.position.x = heading(this.course, this.stage, this.drift, this.heli);
+    }
     this.world.position.z = Math.min(2, this.stage) * 34 + this.forward;
     this.foam?.(calm() ? 0 : t, x.x, this.forward === 34);
     const at = this.target.position;
-    at.z = this.forward - 38;
-    at.y = 0.26 + Math.sin(t * 3) * 0.06;
+    at.z = this.forward - (this.call === 'fire' || this.call === 'supply' ? 39.5 : 38);
+    at.y = 0.26 + (calm() ? 0 : Math.sin(t * 3) * 0.06);
     const dy = this.heli ? 5.1 : 0.04;
     this.craft.position.set(x.x, dy + (calm() ? 0 : Math.sin(t * 2) * 0.07), 0);
     this.craft.rotation.z = calm() || this.rescueTime ? 0 : -move * 0.085;
     this.craft.rotation.y = calm() || this.rescueTime ? 0 : -move * 0.11;
-    this.beacon.rotation.y = Math.sin(t * 2) * 0.4;
+    this.beacon.rotation.y = calm() ? 0 : Math.sin(t * 2) * 0.4;
     this.visitor!.update(dt);
     if (this.rotor) {
-      this.rotor.rotation.y = t * 23;
-      this.tail!.rotation.x = t * 35;
+      this.rotor.rotation.y = calm() ? 0 : t * 23;
+      this.tail!.rotation.x = calm() ? 0 : t * 35;
     }
-    const points = this.water.geometry.attributes.position!;
-    if (!calm() && t - this.lastWave > 0.05) {
-      this.lastWave = t;
-      for (let n = 0; n < points.count; n++) {
-        const px = points.getX(n),
-          z = points.getZ(n);
-        points.setY(n, 0.09 * Math.sin(z * 1.7 + t * 2 + px * 0.33) + 0.07 * Math.cos(px * 2 + t * 0.9));
-      }
-      points.needsUpdate = true;
-      this.water.geometry.computeVertexNormals();
-    }
+    this.water!.update(calm() ? 0 : t);
     const gap = at.x - x.x;
-    if (this.forward === 34 && !this.rescueTime && !this.paused) {
-      const ready = Math.abs(gap) < 1.68;
+    if (this.forward === 34 && !this.rescueTime && !this.paused && !this.choosing && !this.ended) {
+      const ready = Math.abs(gap) < (this.o.hard ? 1.04 : 1.68);
       if (this.reached !== ready) {
         this.reached = ready;
         this.task.replaceChildren();
         if (ready)
           this.task.append(
             action(
-              this.heli ? 'Lower the winch' : 'Throw the ring',
+              taskName(this.call, this.heli),
               () => {
                 if (this.paused || this.ended) return;
-                this.rescueTime = 0.001;
-                this.task.replaceChildren();
-                sounds.gear();
+                const begin = () => {
+                  this.choosing = false;
+                  this.rescueTime = 0.001;
+                  this.task.replaceChildren();
+                  sounds.gear();
+                };
+                if (this.call !== 'supply') {
+                  begin();
+                  return;
+                }
+                this.choosing = true;
+                const mark = tags[this.label]!;
+                this.tell('Find the ' + mark + ' crate');
+                this.task.replaceChildren(
+                  ...tags.map((tag) =>
+                    action(
+                      tag,
+                      () => {
+                        if (this.paused || this.ended) return;
+                        if (tag === mark) begin();
+                        else {
+                          sounds.bump();
+                          this.tell('Find the ' + mark + ' crate');
+                        }
+                      },
+                      'act',
+                    ),
+                  ),
+                );
               },
               'red big',
             ),
           );
       }
-      this.sign.textContent = ready ? 'Help them aboard!' : gap < 0 ? '◀  Left' : 'Right  ▶';
+      const prompt = ready
+        ? this.call === 'raft'
+          ? 'Help them aboard!'
+          : taskName(this.call, this.heli)
+        : gap < 0
+          ? '◀  Left'
+          : 'Right  ▶';
+      if (this.sign.textContent !== prompt) this.tell(prompt);
     }
+    if (!this.ended)
+      this.equipment!.update(at, this.craft.position, this.heli, t, Math.min(1, this.rescueTime / 3), this.visitor.position);
     if (this.rescueTime && !this.ended) {
       const u = Math.min(1, (this.rescueTime += dt) / 3);
       const lift = Math.max(0, (u - 0.4) / 0.6);
@@ -304,21 +400,21 @@ export class Outing {
         .add(this.visitor!.position)
         .sub(this.cable.position)
         .multiplyScalar(cast);
-      if (!this.heli) {
+      if (!this.heli && (this.call === 'raft' || this.call === 'pet')) {
         end.y += Math.sin(cast * Math.PI) * 1.15;
         this.ring.visible = true;
         this.ring.position.copy(this.craft.position).add(this.cable.position).add(end);
       }
-      this.cable.visible = true;
+      this.cable.visible = this.call === 'raft' || this.call === 'pet';
       this.cable.scale.y = end.length();
       this.cable.quaternion.setFromUnitVectors(new Vector3(0, -1, 0), end.normalize());
       if (u === 1) {
         this.cable.visible = this.ring.visible = this.visitor!.visible = false;
         this.target.visible = false;
         sounds.win();
+        this.o.rescued(this.call);
         this.stage++;
-        this.o.rescued();
-        if (this.stage === 3) this.finish('All three safe!');
+        if (this.stage === 3) this.finish(this.o.route === 1 ? 'All three safe!' : 'Patrol complete!');
         else this.next();
       }
     }
@@ -349,7 +445,17 @@ export class Outing {
     this.ended = true;
     this.panel.hidden = false;
     this.task.hidden = true;
-    this.panel.replaceChildren(h('h1', {}, words), action('Crew Base', this.o.home, 'red big'));
+    this.o.complete(this.highlights.photo);
+    const bonus = this.train && !this.drill ? [this.train] : [];
+    const next = this.o.route + 1;
+    this.panel.replaceChildren(
+      h('h1', {}, words),
+      ...bonus,
+      ...(!this.walking && next <= patrols.length ? [action('Next', () => this.o.again(next), 'red big', '▶')] : []),
+      ...(this.highlights.photo ? [action('Replay', () => this.highlights.show(this.o.ui), 'chip', '▶')] : []),
+      action('Again', () => this.o.again(this.o.route), 'chip', '↻'),
+      action('Crew Base', this.o.home, 'plain'),
+    );
     radio(words);
     sounds.win();
   }
@@ -364,17 +470,23 @@ export class Outing {
       this.drive.x = pos.x;
       this.camera.position.set(this.visit ? pos.x * 0.83 : 0, this.visit ? 3.6 : 7.4, this.visit ? 8 : Math.max(12.8, 14 / aspect));
       this.camera.lookAt(this.visit ? pos.x * 0.83 : 0, 1.1, 0.5);
-      this.points.forEach((p, i) => {
-        if (this.collected.has(i) || p.distanceTo(pos) > 0.62) return;
-        this.collected.add(i);
-        this.world.getObjectByName('ring' + i)!.visible = false;
-        sounds.tank();
-        this.tell('Found • ' + this.collected.size + ' / 3');
-        if (this.collected.size === 3) this.finish('You found them all!');
-      });
+      if (this.drill) {
+        this.camera.position.set(0, 5.7, Math.max(12.4, 14 / aspect));
+        this.camera.lookAt(0, 1.22, 2.34);
+        this.drill.update(this.clock, dt);
+      } else
+        this.points.forEach((p, i) => {
+          if (this.collected.has(i) || p.distanceTo(pos) > 0.62) return;
+          this.collected.add(i);
+          this.world.getObjectByName('ring' + i)!.visible = false;
+          sounds.tank();
+          this.tell('Found • ' + this.collected.size + ' / 3');
+          if (this.collected.size === 3) this.finish('You found them all!');
+        });
     } else this.seaFrame(dt);
-    useSky(renderer, this.scene, 'day');
+    useSky(renderer, this.scene, this.course.weather);
     renderer.render(this.scene, this.camera);
+    if (dt && !this.ended) this.highlights.capture(this.o.canvas, this.clock, renderer.info.render.frame);
   }
   pause() {
     if (this.ended || this.paused) return;
@@ -388,6 +500,7 @@ export class Outing {
         'Go!',
         () => {
           void keepAwake(true);
+          if (!this.walking && this.o.steering.mode === 'tilt') void this.o.steering.centreOver(650);
           this.paused = false;
           this.panel.hidden = true;
           this.task.hidden = false;
@@ -398,6 +511,7 @@ export class Outing {
     );
   }
   close() {
+    this.highlights.close();
     this.signal.abort();
     this.o.steering.releaseAll();
     quiet();

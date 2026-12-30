@@ -296,3 +296,15 @@ for (const [name, size] of Object.entries({
     await check();
   });
 }
+
+test('grown-ups can test sound and steering and reject damaged progress',async({page})=>{
+ await noTilt(page);
+ await seed(page);await page.goto('/?coarse');
+ await hold(page); await press(page,'More settings');
+ await press(page,'Hear driving mix');await expect(page.locator('.advanced')).toContainText('Engine, siren and voice');
+ await press(page,'Test tilt');await expect(page.locator('.advanced')).toContainText('Tilt unavailable');
+ const previous=await page.evaluate(()=>localStorage.getItem('go-crew.save'));
+ await page.locator('input[type=file]').setInputFiles({name:'corrupt.json',mimeType:'application/json',buffer:Buffer.from('{"version":4,"players":[null,null],"settings":{}}')});
+ await expect(page.locator('.advanced')).toContainText('Could not restore');
+ expect(await page.evaluate(()=>localStorage.getItem('go-crew.save'))).toBe(previous);
+});

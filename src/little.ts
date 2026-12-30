@@ -43,7 +43,8 @@ export class Little {
     o.ui.replaceChildren(h('div', { class: 'hud' }, this.row, holdButton('Grown-ups: hold', o.home)));
     this.showRow();
     // A tap anywhere is the horn.
-    o.canvas.addEventListener('pointerdown', () => {
+    o.canvas.addEventListener('pointerdown', (event) => {
+      if(this.view.tapBalloon(this.drive,event.clientX,event.clientY))this.pop();
       if (this.now < this.hornAt) return;
       this.hornAt = this.now + HORN_EVERY;
       if (o.skin === 'truck') sounds.horn();

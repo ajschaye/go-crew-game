@@ -143,3 +143,60 @@ for (const name of ['Cat on the balcony', 'Storm rescue']) {
     await expect(p.locator('.full-photo')).toBeVisible();
   });
 }
+test('two children switch roles and share a saved multi-stop mission', async ({ page: p }) => {
+  test.setTimeout(140000);
+  await seed(p);
+  await p.goto('/?coarse&debug');
+  await p.evaluate(() => {
+    const data = JSON.parse(localStorage.getItem('go-crew.save')!);
+    data.players[1] = { picture: 'rocket', mode: 'easy' };
+    localStorage.setItem('go-crew.save', JSON.stringify(data));
+  });
+  await p.addInitScript(() => Object.assign(DeviceOrientationEvent, { requestPermission: async () => 'denied' }));
+  await p.reload();
+  await tap(p, 'Player 1, dog');
+  await tap(p, 'Crew Base');
+  await tap(p, 'Take turns');
+  await tap(p, 'Two');
+  await p.getByRole('group', { name: 'Stop 2' }).getByRole('button', { name: 'Crash' }).tap();
+  await tap(p, 'Make favorite');
+  await p.reload();
+  await tap(p, 'Player 1, dog');
+  await tap(p, 'Crew Base');
+  await tap(p, 'Play my favorite');
+  for (const [i, picture] of ['🚀', '🐶'].entries()) {
+    if (i === 1) {
+      await expect(p.locator('.panel')).toContainText('🚀 Take the wheel');
+      await tap(p, 'Go!');
+    }
+    await skipToStop(p);
+    await expect(p.locator('.panel')).toContainText(picture + ' Your turn!');
+    await expect(p.locator('.panel')).toContainText(i ? 'Car crash!' : 'Fire!');
+    await doStop(p);
+  }
+  await expect(p.getByRole('button', { name: 'Home', exact: true })).toBeVisible();
+  const data = await p.evaluate(() => JSON.parse(localStorage.getItem('go-crew.save')!).players);
+  for (const player of data) {
+    expect(player.stats.teamwork).toBe(1);
+    expect(player.done.truck).toBe(0);
+  }
+});
+test('a later flight returns a lost item before unloading bags', async ({ page: p }) => {
+  await club(p);
+  await tap(p, 'Make a mission');
+  await tap(p, 'Plane');
+  for (let i = 0; i < 4; i++) await p.locator('button[aria-label^="📍"]').tap();
+  await tap(p, 'Go!');
+  await skipToStop(p);
+  await tap(p, 'Control Crew');
+  await tap(p, '5');
+  await expect(p.locator('.goal')).toHaveText('Open the door');
+  if (await p.getByRole('button', { name: 'Walk here' }).isVisible()) await tap(p, 'Walk here');
+  await tap(p, 'Open the door');
+  await tap(p, 'Fast forward');
+  await expect(p.locator('.goal')).toContainText('Return 🧸');
+  await tap(p, '⚽');
+  await expect(p.locator('.goal')).toContainText('Return 🧸');
+  await tap(p, '🧸');
+  await expect(p.locator('.goal')).toHaveText('Start the ramp');
+});

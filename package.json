@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build && node scripts/offline.mjs",
+    "portable": "node scripts/portable.mjs",
     "preview": "vite preview",
     "e2e": "playwright test"
   },

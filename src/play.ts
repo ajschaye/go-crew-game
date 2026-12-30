@@ -48,6 +48,8 @@ type Options = {
   /** Seconds that one frame may make up for. More than a blink only where the picture does not matter. */
   catchUp: number;
   trip?: Trip;
+  team?: [string, string];
+  driver?: (leg: number) => void;
   won: (result: { clean: boolean; night: boolean; photo?: string; fires: number; flights: number; people: number }) => void;
   next: () => void;
   home: () => void;
@@ -152,6 +154,7 @@ export class Play {
       void this.arrive();
       return;
     }
+    this.o.driver?.(this.drive.leg);
     this.controls.hidden = false;
     const mine = ++this.run;
     this.panel.hidden = true;
@@ -394,6 +397,7 @@ export class Play {
         thumb: settings.walk === 'thumb',
         activity: this.o.trip?.activity,
         season: this.o.trip?.season,
+        leg: this.drive.leg,
       });
     });
     if (!there) return;
@@ -403,7 +407,7 @@ export class Play {
     this.ask(
       [
         heading(STOPS[kind]),
-        ...(partner ? [h('p', {}, '🤝 Your turn!')] : []),
+        ...(partner ? [h('p', {}, (this.o.team?.[this.drive.leg % 2] ?? '🤝') + ' Your turn!')] : []),
         button(
           control,
           () => {
@@ -570,9 +574,19 @@ export class Play {
       this.win();
       return;
     }
+    this.toldGoal = false;
     this.ask(
       [
         heading('Good job!'),
+        ...(this.o.team
+          ? [
+              h(
+                'p',
+                {},
+                this.o.team[(this.drive.leg - 1) % 2] + (this.o.skin === 'plane' ? ' Take the controls!' : ' Take the wheel!'),
+              ),
+            ]
+          : []),
         button(
           'Go!',
           async () => {

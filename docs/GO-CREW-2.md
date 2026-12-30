@@ -6,7 +6,7 @@ Pick a picture and tap **Fire Truck** or **Airplane**. **Continue** starts the n
 
 Tap **View** to look through the windscreen. At a stop, tap the ground or **Walk here**. When a button appears, tap it to do the job. Touch a burning window and keep your finger there until it goes out. A tap on a speech bubble repeats its line. **Fast forward** speeds up waits during a job. On the ladder, try **Bucket view**.
 
-The original picture slots, easy and hard progress, default three hits, adult controls and endless **Little kids** game remain. Little kids can still tap for a horn or a chime and collect six balloons for a rainbow.
+The original picture slots, easy and hard progress, default three hits, adult controls and endless **Little kids** game remain. Little kids can tap for a horn or a chime and collect six balloons for a rainbow. Drive through a balloon or tap it on the screen.
 
 ## Crew Base
 
@@ -14,27 +14,41 @@ Pick a picture, then tap the yellow **Crew Base** button below the two vehicles.
 
 | Button | What to do |
 | --- | --- |
-| Rescue boat | Steer to three rafts and tap to throw the ring when alongside. |
-| Helicopter | Align with each raft and use the winch. Height is automatic. |
+| Rescue boat | Start by throwing rings to three rafts. Finish a patrol to open the route map. |
+| Helicopter | Fly sideways to line up the winch. Height is automatic. Finish a patrol to open the route map. |
 | Special calls | Pick up the cat on a balcony, clear a tree at a rainy crash, or take a holiday flight. |
-| Fire station | Walk to the tank, hose and cat. Tap **Look around** for the closer camera. |
-| Airport | Find the two bags and cart at the hangar. |
+| Fire station | Walk to the tank, hose and cat. Tap **Look around** for the closer camera or **Target practice** to spray shapes. |
+| Airport | Find the two bags and cart at the hangar or tap **Load the carts** to sort bags. |
 | Practice | Jump directly into one of four jobs or practice steering without losing lives. |
-| Make a mission | Choose a vehicle, call, place, sky and season. Tap **Make favorite** to keep one for this picture. |
-| Take turns | One player drives. Pass the device to a second player to finish the job. The starting picture receives credit. |
+| Make a mission | Choose a vehicle, up to three stops, a place, sky and season. Tap **Make favorite** to keep one for this picture. |
+| Take turns | One player drives. Pass the device to a second player to finish the job. Swap roles at each new stop. Both pictures get credit when two are set up. One picture can also team up with a guest. |
 | Free ride | Drive or fly without a finish line. **Stop** and **Home** take you back. |
 | Badges | Check personal milestones and graduation from a ten-level campaign. |
 | My gear | Select uniform color, airplane paint, engine number and steering feel. Missions unlock more choices. |
 | My album | Open a picture from the latest six completed jobs. Replay on the win screen shows a short sequence of stills. |
 
-Extra activities leave the original campaigns' level locks alone. The two harbor missions each have a three-raft route. The station and hangar are short searches in one area each. The mission maker combines existing routes and jobs. It stores no user text.
+Extra activities leave the original campaigns' level locks alone. The mission maker combines existing routes and jobs. It stores no user text.
+
+### At the harbor
+
+There are ten routes. The boat and helicopter share the map and have separate progress for each picture and difficulty. Later flights approach from the opposite side. Each route has three calls. Steer toward the floating ring and follow the arrows as you get close. Tap the red action button when lined up. For supplies, pick the matching symbol after that. Rafts and cats drift during the approach. They stop moving while you line up. Hard gives less time to approach and a narrower target. There is no countdown for the rescue.
+
+### At the airport
+
+On later flights, check the gate number and return a bag to its owner. From level five, a cart can bring a lost toy, a snack, an instrument, clothing, a pet or sports equipment. The request changes between stops. Holiday flight has its own shorter sequence. Hard adds matching tags to baggage handling. Pick the shape shown above the scene. A wrong choice lets you try again.
+
+### Practice together
+
+The station and hangar each have a search and a training game. Tap a target directly, or use its matching button below. There are three rounds on easy and six on hard. A wrong choice costs no lives.
 
 ## Grown-ups
 
 Hold **Grown-ups** on the first screen. **More settings** includes touch-only steering, balloon help, reduced motion and flashing, separate sound levels, graphics choices, a performance readout and local backup files. **Speed** reduces resolution and disables shadows. **Auto** adjusts to the device. **Detail** tolerates a lower frame rate before reducing quality.
 
+- **Hear driving mix** plays a four-second sample with the engine, music, siren and a recorded voice. **Hear voice** plays the line on its own. Use **Test tilt** with the screen held straight ahead. It calibrates the midpoint and shows a live meter when the device supplies motion readings.
+- After playing, return to **More settings** to see average frame rate, frame times and graphics load for the most recent game. The report includes time on in-game panels. Error and graphics reset counts cover this tab session and clear on reload. Nothing is uploaded.
 - Each website address has its own browser storage. A preview starts fresh. Progress on the live address stays there. The game reads earlier saves on the same address.
-- **Save backup** creates a local JSON file containing both pictures, settings, progress and game snapshots. **Restore backup** accepts this version's format and asks before replacing both slots. Keep that file private. Browser storage can be cleared by the operating system or private browsing.
+- **Save backup** creates a local JSON file containing both pictures, settings, progress and game snapshots. **Restore backup** accepts this version's format and asks before replacing both slots. If saving the full album fails, the browser tries saving progress without pictures and displays a warning. Back up before closing the tab to keep those pictures. Keep that file private. Browser storage can be cleared by the operating system or private browsing.
 - Offline play uses the installed website cache. Open the game online and check for **Ready for offline play** in More settings before disconnecting. Close all windows using an older build to allow an update. If the browser removes the cache, reconnect once.
 - Existing lines retain their recorded voices. New instructions use an installed English speech voice when available. On devices without one, the new labels still appear. No accounts, microphone, camera, analytics or external speech service are needed.
 
@@ -60,6 +74,7 @@ For physical testing, try a cold launch on each family device, grant motion acce
 
 - The level rules stage stuck traffic and lane changes on hard. Easy flight 5 uses an adjusted repeatable route. The original truck progression is intact.
 - Vehicle modeling changes live in `art/vehicles.py`. The truck and airplane in `public/models` are rebuilt GLBs. `src/motion.ts` drives their moving parts. `src/dispatch.ts`, `src/district.ts`, `src/incident.ts` and `src/bonus.ts` contain departure, scenery, response effects and later assignments.
-- `src/base.ts`, `src/crew.ts` and `src/missions.ts` own the crew menu, local profile data and side-trip rules. `src/expedition.ts`, `src/depot.ts`, `src/fleet.ts` and `src/port.ts` build the four side environments. `src/replay.ts` reads only the game's own canvas.
+- `src/base.ts`, `src/crew.ts` and `src/missions.ts` own the crew menu, local profile data and side-trip rules. `src/expedition.ts`, `src/depot.ts`, `src/fleet.ts` `src/port.ts`, `src/marine.ts`, `src/patrol.ts` and `src/drill.ts` build the four side environments. `src/replay.ts` reads only the game's own canvas.
+- `src/airfield.ts` handles the airport actors, baggage, stairs and belt. `src/streetCall.ts` builds the fire truck, street, balcony, crash and bystanders. `src/diagnostics.ts` calculates the local performance summary.
 - The build separates Three.js from game code and generates a content-versioned cache in `dist/sw.js`. It serves only bundled assets and supports audio range requests. Serve the site at the root of an HTTPS origin or on localhost.
 - The title illustration is generated artwork. The playable scenes use real-time Three.js models. All existing music and voice files remain intact.

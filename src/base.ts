@@ -1,3 +1,4 @@
+import { patrols, progressKey, icons, type Craft } from './patrol.ts';
 import { action, options } from './controls.ts';
 import { profile, routes, type Season, type Trip } from './crew.ts';
 import { h } from './dom.ts';
@@ -6,7 +7,13 @@ import type { Weather } from './levels.ts';
 import { type SkinId, type StopKind, SKINS } from './skins.ts';
 
 export type Expedition = 'boat' | 'helicopter' | 'station' | 'terminal';
-type Go = { back: () => void; changed: () => void; trip: (spec: Trip) => void; explore: (where: Expedition) => void };
+type Go = {
+  partner?: Player;
+  back: () => void;
+  changed: () => void;
+  trip: (spec: Trip) => void;
+  explore: (where: Expedition, route?: number) => void;
+};
 export function base(player: Player, go: Go) {
   const stats = profile(player);
   const panel = h('section', { class: 'panel base' });
@@ -32,8 +39,8 @@ export function base(player: Player, go: Go) {
       'Crew Base',
       go.back,
       grid(
-        action('Rescue boat', () => go.explore('boat'), 'tile', '🛟'),
-        action('Helicopter', () => go.explore('helicopter'), 'tile', '🚁'),
+        action('Rescue boat', () => marine('boat'), 'tile', '🛟'),
+        action('Helicopter', () => marine('helicopter'), 'tile', '🚁'),
         action('Special calls', special, 'tile', '🐈'),
         action('Fire station', () => go.explore('station'), 'tile', '🚒'),
         action('Airport', () => go.explore('terminal'), 'tile', '🛫'),
@@ -46,6 +53,29 @@ export function base(player: Player, go: Go) {
         action('My album', album, 'tile', '📸'),
       ),
       ...(stats.favorite ? [action('Play my favorite', () => go.trip(stats.favorite!), 'chip', '⭐')] : []),
+    );
+  }
+  function marine(craft: Craft) {
+    const done = stats[progressKey(craft, player.mode === 'hard')];
+    if (!done) return go.explore(craft, 1);
+    const title = craft === 'boat' ? 'Rescue boat' : 'Helicopter';
+    page(
+      title,
+      home,
+      h('p', {}, (player.mode === 'hard' ? 'Hard' : 'Easy') + ' · ' + done + ' / ' + patrols.length),
+      h(
+        'div',
+        { class: 'patrol-grid' },
+        ...patrols.map((route, i) => {
+          const tile = action(route.title, () => go.explore(craft, i + 1), 'tile patrol');
+          tile.disabled = i > done;
+          tile.replaceChildren(
+            h('b', {}, (i < done ? '★ ' : tile.disabled ? '🔒 ' : '▶ ') + (i + 1) + '. ' + route.title),
+            h('small', {}, route.calls.map((call) => icons[call]).join('  ')),
+          );
+          return tile;
+        }),
+      ),
     );
   }
   function practice() {
@@ -83,7 +113,8 @@ export function base(player: Player, go: Go) {
       level = 1,
       season: Season = 'Summer',
       weather: Weather = 'day',
-      kind: StopKind = 'fire';
+      count = 1;
+    const jobs: StopKind[] = ['fire', 'rescue', 'crash'];
     const destination = action('', () => {
       level = (level % 10) + 1;
       refresh();
@@ -91,12 +122,24 @@ export function base(player: Player, go: Go) {
     const refresh = () => {
       destination.textContent = '📍 ' + routes[skin][level - 1] + '  ›';
       destination.ariaLabel = destination.textContent;
+      calls.forEach((row, i) => (row.hidden = skin === 'plane' || i >= count));
+      save.textContent = '☆ Make favorite';
     };
-    const calls = options('Call', ['Fire', 'Ladder', 'Crash'], 'Fire', (v) => {
-      kind = v === 'Ladder' ? 'rescue' : v === 'Crash' ? 'crash' : 'fire';
+    const calls = jobs.map((_, i) =>
+      options('Stop ' + (i + 1), ['Fire', 'Ladder', 'Crash'], ['Fire', 'Ladder', 'Crash'][i]!, (v) => {
+        jobs[i] = v === 'Ladder' ? 'rescue' : v === 'Crash' ? 'crash' : 'fire';
+        refresh();
+      }),
+    );
+    const length = options('Stops', ['One', 'Two', 'Three'], 'One', (v) => {
+      count = ['One', 'Two', 'Three'].indexOf(v) + 1;
+      refresh();
     });
     const title = activity === 'team' ? 'Take turns' : activity === 'tour' ? 'Free ride' : 'Make a mission';
-    const selection = (): Trip => ({ skin, kind: skin === 'plane' ? 'airport' : kind, level, weather, season, activity });
+    const selection = (): Trip => {
+      const stops = jobs.slice(0, count).map((k) => (skin === 'plane' ? ('airport' as const) : k));
+      return { skin, kind: stops[0]!, level, weather, season, activity, ...(activity === 'tour' ? {} : { stops }) };
+    };
     const save = action(
       'Make favorite',
       () => {
@@ -114,22 +157,27 @@ export function base(player: Player, go: Go) {
         'p',
         { class: 'tip' },
         activity === 'team'
-          ? 'One drives. Pass the screen to your partner at the stop.'
+          ? PICTURES[player.picture] +
+              ' goes first. Pass to ' +
+              (go.partner ? PICTURES[go.partner.picture] : 'your partner') +
+              ' at the stop. Swap roles each stop.'
           : activity === 'tour'
             ? 'Go as far as you like. Stop to come home.'
             : 'Pick your own adventure.',
       ),
       options('Vehicle', ['Truck', 'Plane'], 'Truck', (v) => {
         skin = v === 'Plane' ? 'plane' : 'truck';
-        calls.hidden = skin === 'plane';
+
         refresh();
       }),
-      ...(activity === 'tour' ? [] : [calls]),
+      ...(activity === 'tour' ? [] : [length, ...calls]),
       options('Sky', ['Day', 'Rain', 'Night', 'Dawn', 'Sunset'], 'Day', (v) => {
         weather = v.toLowerCase() as Weather;
+        refresh();
       }),
       options('Season', ['Summer', 'Fall', 'Winter', 'Holiday'] as const, season, (v) => {
         season = v;
+        refresh();
       }),
       h('div', { class: 'choice' }, 'Place', destination),
       h(
@@ -150,6 +198,12 @@ export function base(player: Player, go: Go) {
       ['🌙', 'Night owl', stats.night],
       ['🛟', 'Coast guard', stats.sea],
       ['🚁', 'Air rescue', stats.air],
+      ['🐾', 'Pet friend', stats.pets],
+      ['📦', 'Supply crew', stats.supplies],
+      ['🛠️', 'Ready to go', stats.drills],
+      ['⚓', 'Harbor captain', Math.max(stats.boatDone, stats.boatHard) === 10],
+      ['🚁', 'Flight captain', Math.max(stats.heliDone, stats.heliHard) === 10],
+      ['🤝', 'Teamwork', stats.teamwork],
       ['🏆', 'Ten helpers', stats.people >= 10],
       ['⭐', 'All clear', Math.max(p.done.truck, p.done.plane) === 10],
       ['🎖️', 'Hard hero', Math.max(p.doneHard.truck, p.doneHard.plane) === 10],

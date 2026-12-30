@@ -1,7 +1,9 @@
 import { h } from './dom.ts';
-import { radio, sounds } from './audio.ts';
+import type { Steering } from './input/steering.ts';
+import { reportText } from './diagnostics.ts';
+import { radio, sounds, speak, ambience, quiet } from './audio.ts';
 import { prefs } from './crew.ts';
-import { load, store, type Save } from './save.ts';
+import { load, serialize, checkBackup, storageStatus, type Save } from './save.ts';
 
 export function action(name: string, run: () => void, css = 'chip', icon = '') {
   const el = h('button', { class: css, label: name }, ...(icon ? [h('span', {}, icon), name] : [name]));
@@ -27,7 +29,7 @@ export function options<T extends string>(title: string, choices: readonly T[], 
   return h('div', { class: 'choice' }, h('span', {}, title), box);
 }
 
-export function advanced(save: Save, changed: () => void) {
+export function advanced(save: Save, changed: () => void, steering: Steering) {
   const list = h('div', { class: 'advanced' });
   list.append(
     options('Graphics', ['Auto', 'Speed', 'Detail'], prefs.quality, (v) => {
@@ -57,6 +59,87 @@ export function advanced(save: Save, changed: () => void) {
     };
     list.append(h('label', { class: 'choice' }, key + ' volume', input));
   }
+  const output = h('p', { class: 'sound-check' });
+  output.setAttribute('role', 'status');
+  const meter = h('meter', { label: 'Steering' });
+  meter.min = -1;
+  meter.max = 1;
+  meter.value = 0;
+  meter.hidden = true;
+  let preview = 0,
+    checking = false;
+  const stop = () => {
+    if (preview) {
+      clearInterval(preview);
+      preview = 0;
+      quiet();
+    }
+  };
+  const demo = (mix: boolean) => {
+    stop();
+    if (!save.settings.sound) {
+      output.textContent = 'Turn sound on in Grown-ups first.';
+      return;
+    }
+    output.textContent = mix ? 'Engine, siren and voice' : 'Voice check';
+    if (!mix) {
+      void speak('Get the water!');
+      return;
+    }
+    const start = performance.now();
+    let said = false;
+    const tick = () => {
+      const t = (performance.now() - start) / 1000;
+      if (t >= 4 || !list.isConnected || document.hidden) {
+        stop();
+        return;
+      }
+      ambience({ tune: 'truck', siren: 1, engine: { kind: 'truck', speed: 0.7 } }, t);
+      if (t >= 1 && !said) {
+        said = true;
+        void speak('Get the water!');
+      }
+    };
+    preview = window.setInterval(tick, 60);
+    tick();
+  };
+  const calibrate = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      output.textContent = 'Hold the screen straight ahead.';
+      await steering.start();
+      if (steering.mode !== 'tilt') {
+        output.textContent = prefs.touch ? 'Touch only is on.' : 'Tilt unavailable. Hold either side to steer.';
+        return;
+      }
+      if (!(await steering.centreOver(500))) {
+        output.textContent = 'Lift the screen to face you and try again.';
+        return;
+      }
+      output.textContent = 'Tilt left and right to move the needle.';
+      if (!meter.hidden) return;
+      meter.hidden = false;
+      const tick = () => {
+        if (meter.isConnected) {
+          meter.value = steering.value.amount;
+          requestAnimationFrame(tick);
+        }
+      };
+      tick();
+    } finally {
+      checking = false;
+    }
+  };
+  list.append(
+    action('Hear voice', () => demo(false)),
+    action('Hear driving mix', () => demo(true)),
+    action('Test tilt', calibrate),
+    output,
+    meter,
+    h('p', { class: 'report' }, reportText()),
+    h('p', { class: 'privacy' }, storageStatus.message || 'Game data stays on this device.'),
+  );
   const file = h('input', {});
   file.type = 'file';
   file.accept = '.json';
@@ -69,26 +152,16 @@ export function advanced(save: Save, changed: () => void) {
       if (f.size > 1500000) throw Error();
       const raw = await f.text(),
         data = JSON.parse(raw);
-      if (data.version !== 4 || !Array.isArray(data.players) || data.players.length !== 2 || !data.settings) throw Error();
-      if (data.players.some((p: unknown) => p !== null && (!p || typeof p !== 'object'))) throw Error();
+      file.value = '';
+      if (!checkBackup(data)) throw Error();
       if (!confirm('Replace both players and settings with this backup?')) return;
       const before = { ...prefs };
       const next = load({ getItem: (k) => (k === 'go-crew.save' ? raw : null), setItem: () => {} });
-      if (next.players.some((p, i) => data.players[i] && !p)) {
+      try {
+        localStorage.setItem('go-crew.save', serialize(next));
+      } catch (err) {
         Object.assign(prefs, before);
-        throw Error();
-      }
-      let saved = false;
-      store(next, {
-        getItem: () => null,
-        setItem: (k, v) => {
-          localStorage.setItem(k, v);
-          saved = true;
-        },
-      });
-      if (!saved) {
-        Object.assign(prefs, before);
-        throw Error();
+        throw err;
       }
       location.reload();
     } catch {
@@ -97,13 +170,7 @@ export function advanced(save: Save, changed: () => void) {
   };
   list.append(
     action('Save backup', () => {
-      let data = '';
-      store(save, {
-        getItem: () => null,
-        setItem: (_, v) => {
-          data = v;
-        },
-      });
+      const data = serialize(save);
       const a = h('a', {});
       a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
       a.download = 'Go-Crew.json';

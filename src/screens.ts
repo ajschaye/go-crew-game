@@ -1,10 +1,11 @@
+import type { Steering } from './input/steering.ts';
 import { action, advanced } from './controls.ts';
 import { routes, stamps } from './crew.ts';
 import { button, h, heading } from './dom.ts';
 import type { Feel } from './input/tilt.ts';
 import type { Phrase } from './phrases.ts';
 import type { Mode } from './levels.ts';
-import { doneBy, type Hits, isOpen, newPlayer, type Picture, PICTURES, type Player, type Save, type Walk } from './save.ts';
+import { storageStatus, doneBy, type Hits, isOpen, newPlayer, type Picture, PICTURES, type Player, type Save, type Walk } from './save.ts';
 import { LEVELS, SKIN_IDS, SKINS, type SkinId } from './skins.ts';
 
 const HOLD_MS = 1200;
@@ -75,6 +76,7 @@ export function whoScreen(
       ),
     ),
     holdButton('Grown-ups: hold', go.grownUps),
+    ...(storageStatus.message?[h('p',{class:'storage-warning'},storageStatus.message)]:[]),
   );
 }
 
@@ -193,7 +195,7 @@ function choice<T>(name: string, options: [string, T][], now: T, set: (value: T)
   return row;
 }
 
-export function grownUpScreen(save: Save, go: { changed: () => void; setup: () => void; back: () => void }) {
+export function grownUpScreen(save: Save, go: { steering:Steering; changed: () => void; setup: () => void; back: () => void }) {
   const s = save.settings;
   const set =
     <K extends keyof typeof s>(key: K) =>
@@ -248,7 +250,7 @@ export function grownUpScreen(save: Save, go: { changed: () => void; setup: () =
     parent.replaceChildren(
       back(() => parent.replaceChildren(...original)),
       h('h1', {}, 'Options'),
-      advanced(save, go.changed),
+      advanced(save, go.changed,go.steering),
     );
   });
   return h(

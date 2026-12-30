@@ -152,16 +152,17 @@ export class BeltLoader extends Group {
 }
 
 /** The baggage car: a small tractor that pulls a flat cart. The middle of the cart is at x = 0. */
-export function baggageCar(): Group {
+export function baggageCar(trailerOnly=false): Group {
   const g = new Group();
   const [frame, tyre, white, dark] = [paint('#d3a017', 0.5), paint('#151617', 0.9), paint('#e6e9eb', 0.45), paint('#24272b', 0.7)];
   g.add(box(2, 0.1, 1.2, frame, 0, 0.5, 0), box(0.08, 0.7, 1.2, frame, 0.98, 0.85, 0), box(0.08, 0.7, 1.2, frame, -0.98, 0.85, 0), box(0.8, 0.05, 0.06, dark, 1.35, 0.4, 0));
-  g.add(
+  if(!trailerOnly)g.add(
     box(1.9, 0.42, 1.05, white, 2.65, 0.5, 0), box(0.8, 0.22, 1, white, 3.2, 0.8, 0), box(0.5, 0.1, 0.9, dark, 2.25, 0.75, 0), box(0.1, 0.45, 0.9, dark, 2.02, 0.98, 0),
     box(1.45, 0.06, 1.1, paint('#1d4f91', 0.5), 2.45, 1.95, 0), box(0.04, 0.12, 0.2, paint('#fff3cf', 0.3), 3.61, 0.75, 0.32), box(0.04, 0.12, 0.2, paint('#fff3cf', 0.3), 3.61, 0.75, -0.32),
   );
-  for (const x of [1.8, 3.1]) for (const z of [-0.48, 0.48]) g.add(box(0.05, 1.2, 0.05, dark, x, 1.35, z));
+  if(!trailerOnly)for (const x of [1.8, 3.1]) for (const z of [-0.48, 0.48]) g.add(box(0.05, 1.2, 0.05, dark, x, 1.35, z));
   for (const [x, r] of [[-0.7, 0.22], [0.7, 0.22], [2.1, 0.27], [3.2, 0.27]] as const) for (const z of [-0.5, 0.5]) {
+    if(trailerOnly && x>1)continue;
     const wheel = new Mesh(new CylinderGeometry(r, r, 0.14, 18).rotateX(Math.PI / 2), tyre);
     wheel.position.set(x, r, z);
     g.add(wheel);

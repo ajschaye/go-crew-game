@@ -1,9 +1,8 @@
+import { Airfield, DOOR } from './airfield.ts';
 import { flurry } from './district.ts';
 import { Assignment } from './bonus.ts';
-import { apron, dampWindow, dent, helperLine, legs, stormDamage } from './incident.ts';
 import { HoseGeometry } from './hose.ts';
-import { cat } from './depot.ts';
-import { prefs, type Trip } from './crew.ts';
+import { type Trip } from './crew.ts';
 /** The scene at a stop, where the child walks a crew member around. The rules are in job.ts. */
 import {
   CylinderGeometry,
@@ -14,7 +13,6 @@ import {
   MeshStandardMaterial,
   PerspectiveCamera,
   Plane,
-  PointLight,
   Raycaster,
   RingGeometry,
   Scene,
@@ -22,35 +20,26 @@ import {
   Vector3,
   type WebGLRenderer,
   ConeGeometry,
-  BoxGeometry,
   type Object3D,
 } from 'three';
 import type { PersonName } from './assets.ts';
-import { vehicle } from './assets.ts';
-import { bake } from './bake.ts';
 import { sounds } from './audio.ts';
-import { Flame, Smoke, Water } from './effects.ts';
-import { airTank, baggageCar, BeltLoader, cutters, firstAidBag, hoseRoll, straps, suitcase, trolley, tubeAt } from './gear.ts';
-import { BUCKET, current, howManyPeople, isNear, type Job, newJob, type Spot, type Step, type StepId, stepJob } from './job.ts';
+import { Flame, Water } from './effects.ts';
+import { airTank, cutters, firstAidBag, straps, tubeAt } from './gear.ts';
+import { BUCKET, current, isNear, type Job, newJob, type Spot, type Step, type StepId, stepJob } from './job.ts';
 import { Ladder } from './ladder.ts';
 import type { Weather } from './levels.ts';
-import { box, paint, VEHICLES } from './models.ts';
+import { paint } from './models.ts';
 import { Person } from './person.ts';
 import type { Speaker } from './phrases.ts';
-import { building, cones, ground, hydrant, jetBridge, shopGlass, streetLamp, terminal, trees } from './places.ts';
+import { cones } from './places.ts';
 import { drops, disposeScene, withoutShadows } from './scene.ts';
 import type { SkinId, StopKind } from './skins.ts';
 import { lightUp, useSky } from './sky.ts';
-import { random } from './traffic.ts';
 
-const WALL_Z = -8;
-const TRUCK_AT = new Vector3(-8.4, 0, -2);
+import { streetCall, WALL_Z } from './streetCall.ts';
 /** The back step of the truck, where people can sit. */
 const SEAT = new Vector3(-4.72, 0.2, -2);
-const PLANE_SIZE = 2.15;
-const PLANE_Z = -3;
-const DOOR = { x: -7.82, y: 3.12, z: -1.35 };
-const STAIR_END = 3.3;
 /** Where the pump and the ladder controls are, on the near side of the truck. */
 const PUMP = { x: -9.55, z: -0.35 };
 const CONTROLS = { x: -5.3, z: -0.3 };
@@ -62,12 +51,6 @@ const CONES = [
 ] as const;
 /** How far a thumb moves for full speed. */
 const STICK = 46;
-const BAGS = [
-  ['#8c2f39', '#2c5f7c', '#3c3f45'],
-  ['#b0752a', '#3f6b4a', '#5b3f86'],
-] as const;
-const FOLK: PersonName[] = ['grandma', 'man', 'girl', 'woman', 'grandpa', 'boy'];
-
 export class Arrival {
   job: Job;
   extra: Assignment;
@@ -75,6 +58,7 @@ export class Arrival {
   private camera = new PerspectiveCamera(46, 1, 0.1, 300);
   private crew: Person;
   /** The helper who looks after themselves: a second firefighter, or the one who loads bags. */
+  private airfield?: Airfield;
   private partner: Person;
   /** The step that the partner is working on. */
   private seen = -1;
@@ -99,7 +83,7 @@ export class Arrival {
   private flames: Flame[] = [];
   private lastWork = 0;
   private level: number;
-  private activity?: Trip['activity'];
+
   bucketView = false;
   /** Set while the child is in control. */
   active = false;
@@ -116,11 +100,11 @@ export class Arrival {
       thumb = false,
       activity,
       season,
-    }: { hard?: boolean; thumb?: boolean; season?: Trip['season']; activity?: Trip['activity'] } = {},
+      leg = 1,
+    }: { leg?: number; hard?: boolean; thumb?: boolean; season?: Trip['season']; activity?: Trip['activity'] } = {},
   ) {
-    this.activity = activity;
     this.job = newJob(kind, level, last, hard);
-    this.extra = new Assignment(this.scene, this.job, level, activity);
+    this.extra = new Assignment(this.scene, this.job, level, activity, leg, season);
     if (weather === 'rain') {
       const shower = drops();
       this.scene.add(shower);
@@ -144,8 +128,17 @@ export class Arrival {
     this.partner.speed = 2.7;
     this.marker = makeMarker();
     this.scene.add(this.crew, this.partner, this.marker);
-    if (kind === 'airport') this.airport();
-    else this.street(kind);
+    if (kind === 'airport') this.airfield = new Airfield(this.scene, this.job, this.people, this.updates, this.level, this.weather);
+    else {
+      const call = streetCall(kind, this.scene, this.job, this.partner, level, weather, activity, this.extra, this.updates);
+      this.truck = call.truck;
+      this.stored = call.stored;
+      this.friend = call.friend;
+      this.ladder = call.ladder;
+      this.flames = call.flames;
+      this.people = call.people;
+      this.balcony = call.balcony;
+    }
     this.listen();
   }
 
@@ -242,8 +235,8 @@ export class Arrival {
       const waiting = this.extra.waiting(job);
       this.extra.update(job, dt);
       const done = waiting ? null : stepJob(job, dt, push);
-      if (working && job.count > count && step?.id === 'bags') this.bagToCart(job.count - 1);
-      if (working && job.count > count && step?.id === 'load') this.bagToBelt(job.count - 1);
+      if (working && job.count > count && step?.id === 'bags') this.airfield!.bagToCart(job.count - 1);
+      if (working && job.count > count && step?.id === 'load') this.airfield!.bagToBelt(job.count - 1);
       if (done) this.finished(done);
       this.work(seconds);
     }
@@ -327,7 +320,7 @@ export class Arrival {
   private speaker(who: Speaker): Person | null {
     if (who === 'hero' || who === 'crew') return this.crew;
     if (who === 'partner' || who === 'loader') return this.partner;
-    if (who === 'pilot') return this.pilot;
+    if (who === 'pilot') return this.airfield?.pilot ?? null;
     return this.friend;
   }
 
@@ -337,7 +330,10 @@ export class Arrival {
     // A tall, narrow screen sees less to the sides, so it stands further back.
     const back = aspect < 1.15 ? 1.45 : 1;
     const bonus = this.extra.waiting(job) ? current(job)?.id : null;
-    if (bonus === 'close') {
+    if (bonus === 'ramp') {
+      eye.set(-5.85, 3.45, 12 * back);
+      look.set(-5.85, 1.5, 4.7);
+    } else if (bonus === 'close') {
       eye.set(-4.6, 5.1, 14 * back);
       look.set(0.15, 1.8, 2.25);
     } else if (bonus === 'tool') {
@@ -576,14 +572,14 @@ export class Arrival {
         return this.bandage();
       case 'off':
         sounds.chime();
-        return this.getOff();
+        return this.airfield!.getOff();
       case 'ramp':
-        return this.bagsDown();
+        return this.airfield!.bagsDown();
       case 'bags':
-        if (this.job.steps.some((s) => s.id === 'load')) this.fetchBags();
+        if (this.job.steps.some((s) => s.id === 'load')) this.airfield!.fetchBags();
         return;
       case 'on':
-        return this.getOn();
+        return this.airfield!.getOn();
     }
   }
 
@@ -722,512 +718,7 @@ export class Arrival {
   }
 
   private truck: Object3D | null = null;
-  /** What is still in the compartment. */
-  private stored: { hose?: Object3D; tool?: Object3D; tank?: Object3D } = {};
-
-  /** Fills the tall compartment, and rolls its door up once the child has opened it. */
-  private compartment(truck: Group): void {
-    // In the truck's own measures. The near side is at -x.
-    const put = (o: Object3D, x: number, y: number, z: number, turn = 0) => {
-      o.position.set(x, y, z);
-      o.rotation.y = turn;
-      truck.add(o);
-      return o;
-    };
-    const spare = airTank();
-    put(spare, -0.72, 1.14, 0.42, Math.PI / 2);
-    this.stored = {
-      hose: put(hoseRoll(), -0.88, 1.7, -0.18, -Math.PI / 2),
-      tool: put(cutters(), -0.88, 0.86, -0.28, -Math.PI / 2),
-      tank: put(airTank(), -0.72, 1.14, 0.12, Math.PI / 2),
-    };
-    const door = truck.children.filter((o) => o.name === 'door1');
-    const top = 2.06;
-    let open = 0;
-    this.updates.push((_, dt) => {
-      const opening = this.job.index > 0 || this.job.mode === 'act';
-      if (!opening || open >= 1) return;
-      if (open === 0) sounds.door();
-      open = Math.min(1, open + dt * 0.9);
-      // The slats roll up into the top of the frame.
-      const left = 1 - open * 0.93;
-      for (const part of door) {
-        part.scale.y = left;
-        part.position.y = top * (1 - left);
-      }
-    });
-  }
-
-  private street(kind: Exclude<StopKind, 'airport'>): void {
-    const { weather } = this;
-    const night = weather === 'night';
-    const look = { night, glass: shopGlass(night) };
-    const row = new Group();
-    const parts = new Group();
-    const rand = random(this.level * 7 + (kind === 'crash' ? 2 : 1));
-    // Buildings are made for the right side of a street. Turned round, they stand across the view.
-    const front = -WALL_Z;
-    building(row, parts, 1, front, 10, 12.5, 4, kind === 'crash' ? 4 : 0, look, rand);
-    building(row, parts, 1, front, -2.5, 12.5, 5, 1, look, rand);
-    building(row, parts, 1, front, -15, 15, 6, 2, look, rand);
-    building(row, parts, 1, front, 22.5, 12.5, 5, 4, look, rand);
-    building(row, parts, 1, front, 35, 12.5, 11, 3, look, rand);
-    row.add(bake(parts));
-    row.rotation.y = Math.PI / 2;
-    const wet = weather === 'rain' ? 0.28 : 0.93;
-    this.scene.add(
-      row,
-      ground('asphalt', 90, 40, 7, 0, 0, 15.4, { normal: true, roughness: wet }),
-      ground('paving', 90, 3.6, 5, 0, 0.12, -6.2, { normal: true, roughness: wet + 0.05 > 1 ? 0.9 : wet }),
-    );
-    const extras = new Group();
-    extras.add(box(90, 0.16, 0.3, paint('#b7b1a5', 0.9), 0, 0.06, -4.5));
-    const line = paint('#cfd0cc', 0.85);
-    for (let x = -40; x < 40; x += 5) extras.add(box(2.4, 0.02, 0.13, line, x, 0.012, 2.4));
-    extras.add(hydrant(-1.4, -5.2));
-    this.scene.add(bake(extras), trees([new Vector3(11.5, 0.12, -5.3), new Vector3(-13.5, 0.12, -5.3)], 4));
-    const lamps = new Group();
-    streetLamp(lamps, 1, -13, night);
-    const lamp = bake(lamps);
-    lamp.rotation.y = Math.PI / 2;
-    lamp.position.set(24, 0, 3.8);
-    this.scene.add(lamp);
-
-    const truck = VEHICLES.truck();
-    truck.scale.setScalar(0.98);
-    truck.position.copy(TRUCK_AT);
-    truck.rotation.y = Math.PI / 2;
-    this.scene.add(truck);
-    this.truck = truck;
-    this.compartment(truck);
-    const [red, blue] = [new PointLight('#ff2a1a', 0, 16, 1.6), new PointLight('#2a4bff', 0, 16, 1.6)];
-    red.position.set(-10.5, 3.6, -0.6);
-    blue.position.set(-5.4, 2.6, -0.6);
-    this.scene.add(red, blue);
-    this.updates.push((seconds) => {
-      const on = prefs.steady ? 1 : Math.floor(seconds * 3.2) % 2;
-      red.intensity = on ? (night ? 40 : 11) : 0;
-      blue.intensity = on ? 0 : night ? 40 : 11;
-    });
-    if (night) {
-      const lampLight = new PointLight('#ffd9a0', 70, 26, 1.5);
-      lampLight.position.set(1.5, 7, 3.5);
-      this.scene.add(lampLight);
-    }
-    this.watchers(kind);
-    if (kind === 'crash') return this.crash();
-    this.updates.push(helperLine(this.scene, this.partner, this.job));
-    this.fire();
-    if (kind === 'rescue') this.stuck();
-  }
-
-  /** Neighbours who watch from a safe place. */
-  private watchers(kind: Exclude<StopKind, 'airport'>): void {
-    const spots: [PersonName, number, number][] =
-      kind === 'crash'
-        ? [
-            ['grandma', 8.6, -5.3],
-            ['boy', 9.5, -5.1],
-          ]
-        : [
-            ['grandpa', 9.4, -3.4],
-            ['girl', 10.2, -2.9],
-          ];
-    this.people = spots.map(([name, x, z]) => new Person(name, x, z, kind === 'crash' ? -1.1 : -2.2));
-    this.scene.add(...this.people);
-  }
-
-  private fire(): void {
-    this.flames = this.job.fires.map((fire, n) => {
-      const flame = new Flame(2, n + 1, 4);
-      flame.position.set(fire.x, fire.y - 0.15, WALL_Z + 0.3);
-      this.scene.add(flame);
-      this.updates.push(dampWindow(this.scene, fire, WALL_Z));
-      return flame;
-    });
-    const glowing = new PointLight('#ff7a24', 60, 18, 1.5);
-    glowing.position.set(3.4, 6.4, WALL_Z + 2.2);
-    this.scene.add(glowing);
-    this.updates.push((seconds) => {
-      const left = this.job.fires.reduce((sum, f) => sum + f.life, 0) / this.job.fires.length;
-      glowing.intensity = left * (55 + Math.sin(seconds * 13) * 9 + Math.sin(seconds * 31) * 6);
-    });
-  }
-
-  /** Somebody on a balcony, away from the flames but with no way down. */
-  private stuck(): void {
-    const { x, y } = this.job.balcony!;
-    this.balcony = new Vector3(x, y, WALL_Z + 0.65);
-    const parts = new Group();
-    const [slab, iron] = [paint('#aaa499', 0.9), paint('#1f2226', 0.55, 0.4)];
-    parts.add(
-      box(2.3, 0.16, 1.3, slab, x, y - 0.08, WALL_Z + 0.65),
-      box(1.1, 2.1, 0.08, paint('#120f0d', 1), x, y + 1.05, WALL_Z + 0.03),
-    );
-    for (const end of [-1.1, 1.1])
-      for (const high of [0.45, 0.9]) parts.add(box(0.04, 0.04, 1.25, iron, x + end, y + high, WALL_Z + 0.65));
-    // The front rail has a gap to step through.
-    for (const side of [-0.85, 0.85])
-      for (const high of [0.45, 0.9]) parts.add(box(0.5, 0.04, 0.04, iron, x + side, y + high, WALL_Z + 1.27));
-    for (const post of [-1.1, -0.6, 0.6, 1.1]) parts.add(box(0.05, 0.9, 0.05, iron, x + post, y + 0.45, WALL_Z + 1.27));
-    const smoke = new Smoke(6, 0.6, '#5b5653', 3);
-    smoke.position.set(x + 0.1, y + 1.5, WALL_Z + 0.2);
-    this.scene.add(bake(parts), smoke);
-    this.updates.push((seconds) => smoke.update(seconds, 0.4));
-    this.friend = new Person('woman', x, WALL_Z + 0.75, 0.2);
-    this.friend.position.y = y;
-    this.friend.talking = 4;
-    this.scene.add(this.friend);
-    this.updates.push(legs(this.scene, this.job));
-    if (this.activity === 'pet') {
-      const pet = cat();
-      pet.position.set(0.48, 0, 0.33);
-      this.friend.add(pet);
-      this.updates.push((t, dt) => {
-        if (!this.extra.petSafe) {
-          pet.rotation.y = Math.sin(t * 1.4) * 0.42;
-          return;
-        }
-        pet.position.y = Math.min(0.88, pet.position.y + dt);
-        pet.position.x = Math.max(0.19, pet.position.x - dt * 0.39);
-      });
-    }
-    this.ladder = new Ladder(this.truck!);
-    let next = 0;
-    this.updates.push((seconds) => {
-      if (!this.ladder!.moving || seconds < next) return;
-      next = seconds + 0.26;
-      sounds.motor();
-    });
-  }
-
-  private crash(): void {
-    const one = vehicle('sedan', ['paint'], '#27507f');
-    one.position.set(3.3, 0, -2.62);
-    one.rotation.y = Math.PI / 2;
-    const two = vehicle('suv', ['paint'], '#c9ccce');
-    two.position.set(-0.55, 0, -3.8);
-    two.rotation.y = -0.62;
-    const smoke = new Smoke(8, 0.55, '#c3c8cc');
-    smoke.position.set(1.1, 0.95, -2.7);
-    dent(one);
-    dent(two);
-    if (this.activity === 'storm') {
-      const log = stormDamage(this.scene);
-      this.updates.push((_, dt) => {
-        if (this.extra.cleared) log.position.x = Math.min(16, log.position.x + dt * 4);
-      });
-    }
-    this.scene.add(one, two, smoke);
-    this.updates.push((seconds) => smoke.update(seconds, 0.55));
-    // Bits of lamp and bumper on the road. None are red, which could look like blood.
-    const bits = new Group();
-    const rand = random(8);
-    for (let n = 0; n < 26; n++) {
-      const bit = box(
-        0.05 + rand() * 0.1,
-        0.02,
-        0.04 + rand() * 0.08,
-        paint(['#1b1c1e', '#e08a1e', '#d7dbde'][n % 3]!, 0.4),
-        0.7 + (rand() - 0.5) * 2.6,
-        0.02,
-        -2 + (rand() - 0.5) * 2.6,
-      );
-      bit.rotation.y = rand() * 3;
-      bits.add(bit);
-    }
-    this.scene.add(bake(bits));
-
-    // The door: a panel on a hinge, with the dark inside of the car behind it.
-    const skin = vehicle('sedan', ['paint'], '#27507f').children.find((o) => o.userData.own === 'paint') as Mesh;
-    const side = -1.655;
-    const hole = new Mesh(new BoxGeometry(0.94, 0.62, 0.02), new MeshStandardMaterial({ color: '#08090a', roughness: 1 }));
-    hole.position.set(3, 0.62, side - 0.035);
-    const door = new Group();
-    const panel = new Mesh(new BoxGeometry(0.98, 0.6, 0.05), skin.material);
-    panel.position.set(0.49, 0.62, 0);
-    const handle = box(0.17, 0.03, 0.03, paint('#d5d8db', 0.2, 1), 0.82, 0.78, 0.035);
-    door.add(panel, handle);
-    door.traverse((o) => (o.castShadow = true));
-    door.position.set(2.5, 0, side);
-    this.scene.add(hole, door);
-    const sparks = new Smoke(6, 0.09, '#ffd27a');
-    sparks.position.set(3.45, 0.7, side + 0.1);
-    this.scene.add(sparks);
-    let open = 0;
-    this.updates.push((seconds, dt) => {
-      const cutting = this.job.mode === 'act' && current(this.job)?.id === 'door';
-      sparks.update(seconds * 9, cutting ? 1 : 0);
-      if (this.job.index > this.job.steps.findIndex((s) => s.id === 'door')) open = Math.min(1, open + dt * 1.6);
-      door.rotation.y = -1.25 * open * (2 - open) + (cutting ? Math.sin(seconds * 40) * 0.012 : 0);
-    });
-  }
-
-  private planeDoor = 0;
-  private bags: Mesh[] = [];
-  /** The middle of the baggage cart. */
-  private cart = new Vector3(-2.5, 0.62, 4.3);
-  private pilot: Person | null = null;
-  private belt = new BeltLoader();
-  /** How each bag moves now. Null when it lies still. */
-  private bagMoves: (((dt: number) => boolean) | null)[] = [];
-
-  private airport(): void {
-    const { scene } = this;
-    this.updates.push(apron(scene, this.level));
-    const white = paint('#dcdedd', 0.9);
-    const yellow = paint('#d8a51c', 0.9);
-    scene.add(
-      ground('asphalt', 190, 140, 9, 0, 0, -10, { normal: true, color: '#d9dbdd', roughness: this.weather === 'rain' ? 0.3 : 0.93 }),
-      ground('grass', 300, 90, 12, 0, -0.02, -115, { color: '#a9c27c' }),
-      terminal(-26, -9, -Math.PI / 2),
-      terminal(20, -62, 0),
-    );
-    const lines = new Group();
-    lines.add(
-      box(60, 0.015, 0.16, yellow, 6, 0.01, PLANE_Z),
-      box(0.16, 0.015, 16, white, -14.8, 0.01, 2),
-      box(0.16, 0.015, 9, yellow, -11, 0.01, PLANE_Z),
-    );
-    for (let x = -15; x < 6; x += 1.4) lines.add(box(0.7, 0.015, 0.14, white, x, 0.01, 8));
-    scene.add(bake(lines));
-    const far = VEHICLES.plane();
-    far.position.set(9, 0, -40);
-    far.rotation.y = 0;
-    far.scale.setScalar(PLANE_SIZE);
-    const third = VEHICLES.plane();
-    third.position.set(36, 0, -40);
-    third.scale.setScalar(PLANE_SIZE);
-    const bridges = [9, 36].map((x) => {
-      const bridge = jetBridge(5);
-      bridge.position.set(x - 5.4, 0, -56);
-      return bridge;
-    });
-    const plane = VEHICLES.plane();
-    plane.scale.setScalar(PLANE_SIZE);
-    plane.position.set(0, 0, PLANE_Z);
-    plane.rotation.y = Math.PI / 2;
-    scene.add(far, third, plane, ...bridges);
-    const riders = plane.children.filter((o) => o.name === 'riders');
-    this.updates.push(() => {
-      // The seats are empty until the next passengers are in.
-      const now = current(this.job)?.id;
-      for (const r of riders)
-        r.visible =
-          (now === 'off' && this.job.mode !== 'watch') || ((now === 'close' || !now) && this.job.steps.some((s) => s.id === 'on'));
-    });
-
-    // The way in: a dark opening, and a door that slides forward along the body.
-    const curve = (paintwork: MeshStandardMaterial, lift: number, wide: number) => {
-      const shell = new CylinderGeometry(0.8 * PLANE_SIZE + lift, 0.8 * PLANE_SIZE + lift, wide, 24, 1, true, -0.36, 0.98).rotateZ(
-        Math.PI / 2,
-      );
-      return new Mesh(shell, paintwork);
-    };
-    const middle = 1.75 * PLANE_SIZE;
-    const opening = curve(
-      new MeshStandardMaterial({ color: '#2b2723', roughness: 1, emissive: '#ffcf8a', emissiveIntensity: 0.12, side: DoubleSide }),
-      0.03,
-      0.92,
-    );
-    opening.position.set(DOOR.x, middle, PLANE_Z);
-    const door = curve(new MeshStandardMaterial({ color: '#e9ebed', roughness: 0.35, side: DoubleSide }), 0.06, 0.98);
-    door.position.copy(opening.position);
-    const hold = curve(new MeshStandardMaterial({ color: '#1c1d1f', roughness: 1, side: DoubleSide }), 0.03, 1.5);
-    hold.position.set(-5, middle, PLANE_Z);
-    hold.rotation.x = 1.02;
-    const hatch = curve(new MeshStandardMaterial({ color: '#e1e4e6', roughness: 0.4, side: DoubleSide }), 0.05, 1.56);
-    hatch.position.copy(hold.position);
-    hatch.rotation.x = 1.02;
-    scene.add(opening, door, hold, hatch, this.belt);
-    this.updates.push((_, dt) => this.runBelt(dt, hatch, hold.position.x));
-    this.updates.push((_, dt) => {
-      const want = this.job.index === 0 && this.job.mode !== 'watch' ? 0 : this.job.mode === 'done' ? 0 : 1;
-      this.planeDoor += Math.sign(want - this.planeDoor) * Math.min(Math.abs(want - this.planeDoor), dt * 1.4);
-      door.position.x = DOOR.x - this.planeDoor * 1.02;
-      door.scale.setScalar(1);
-    });
-    scene.add(stairs());
-
-    // The baggage car, and the bags still in the plane.
-    const car = baggageCar();
-    this.updates.push(() => car.position.set(this.cart.x, 0, this.cart.z));
-    scene.add(
-      car,
-      cones([
-        [-10.8, 5.6],
-        [-1, 0.4],
-        [-11.2, 0.6],
-      ]),
-    );
-    this.bags = BAGS[0].map((colour) => {
-      const bag = suitcase(colour);
-      bag.visible = false;
-      return bag;
-    });
-    this.bagMoves = this.bags.map(() => null);
-    scene.add(...this.bags);
-    const pilot = new Person('pilot', -9.5, 3.7, 0.5);
-    this.people.push(pilot);
-    this.pilot = pilot;
-    scene.add(pilot);
-  }
-
-  private beltRun = 0;
-  private runBelt(dt: number, hatch: Mesh, shut: number): void {
-    const { job, belt } = this;
-    const at = job.steps.findIndex((s) => s.id === 'ramp');
-    const on = job.index > at || (job.index === at && job.mode !== 'walk');
-    const done = current(job)?.id === 'close' || job.mode === 'done' || current(job)?.id === 'on';
-    const want = on && !done ? 1 : 0;
-    const up = belt.raised + Math.sign(want - belt.raised) * Math.min(Math.abs(want - belt.raised), dt * 0.8);
-    hatch.position.x = shut + up * 1.7;
-    const moving = this.bagMoves.some(Boolean) && up === 1;
-    const back = job.index > at + 1 ? 1 : -1;
-    if (moving) this.beltRun += dt * 1.6 * back;
-    belt.turn(up, this.beltRun);
-    if (moving && (this.beltSound += dt) > 0.28) {
-      this.beltSound = 0;
-      sounds.motor();
-    }
-    this.bagMoves.forEach((move, n) => {
-      if (move && !move(dt)) this.bagMoves[n] = null;
-    });
-  }
-  private beltSound = 0;
-
-  private cartSpot = (n: number) => new Vector3(this.cart.x - 0.6 + n * 0.6, this.cart.y + 0.15, this.cart.z);
-
-  /** The bags ride down the belt and wait at its end, one behind the other. */
-  private bagsDown(): void {
-    this.bags.forEach((bag, n) => {
-      let wait = 1.4 + n * 0.55;
-      let t = 0;
-      this.bagMoves[n] = (dt) => {
-        if ((wait -= dt) > 0) return true;
-        bag.visible = true;
-        const stop = 0.96 - Math.max(0, n - (current(this.job)?.id === 'bags' ? this.job.count : 0)) * 0.13;
-        t = Math.min(stop, t + dt * 0.45);
-        bag.position.copy(this.belt.at(t));
-        bag.rotation.set(this.belt.lean, 0, 0);
-        return true;
-      };
-    });
-  }
-
-  /** The crew member lifts a bag from one place to the other. */
-  private lift(n: number, to: Vector3, turn: number, then: (() => void) | null): void {
-    const bag = this.bags[n];
-    if (!bag) return;
-    const [from, was] = [bag.position.clone(), bag.rotation.y];
-    let t = 0;
-    this.bagMoves[n] = (dt) => {
-      t = Math.min(1, t + dt * 1.5);
-      const ease = t * t * (3 - 2 * t);
-      bag.position.lerpVectors(from, to, ease).y += Math.sin(t * Math.PI) * 0.42;
-      bag.rotation.set(0, was + (turn - was) * ease, 0);
-      if (t < 1) return true;
-      queueMicrotask(() => then?.());
-      return false;
-    };
-  }
-
-  private bagToCart = (n: number): void => this.lift(n, this.cartSpot(n), Math.PI / 2, null);
-
-  private bagToBelt(n: number): void {
-    this.lift(n, this.belt.at(0.96), 0, () => {
-      const bag = this.bags[n]!;
-      let t = 0.96;
-      this.bagMoves[n] = (dt) => {
-        t -= dt * 0.42;
-        bag.position.copy(this.belt.at(Math.max(0, t)));
-        bag.rotation.x = this.belt.lean;
-        bag.visible = t > 0;
-        return t > 0;
-      };
-    });
-  }
-
-  /** The baggage car takes the bags away and comes back with those of the next passengers. */
-  private fetchBags(): void {
-    const home = this.cart.x;
-    let t = -0.12;
-    let swapped = false;
-    this.updates.push((_, dt) => {
-      if (t >= 1) return;
-      t = Math.min(1, t + dt / 4.7);
-      const way = Math.max(0, t);
-      this.cart.x = home + 17 * Math.sin(way * Math.PI) ** 1.3;
-      if (t > 0.5 && !swapped) {
-        swapped = true;
-        this.bags.forEach((bag, n) => (bag.material as MeshStandardMaterial).color.set(BAGS[1][n]!));
-      }
-      if (t > 0) this.bags.forEach((bag, n) => bag.position.copy(this.cartSpot(n)));
-    });
-  }
-
-  private passenger(
-    name: PersonName,
-    start: { x: number; y?: number; z: number },
-    wait: number,
-    path: { x: number; y?: number; z: number }[],
-    hurry = 0,
-  ): void {
-    const p = new Person(name, start.x, start.z);
-    p.position.y = start.y ?? 0;
-    p.visible = false;
-    // Grown-ups pull a small case. The large bags go in the hold.
-    if (!['girl', 'boy'].includes(name)) p.add(trolley(['#7a1f2b', '#22577a', '#3d405b', '#4f772d'][FOLK.indexOf(name) % 4]!));
-    p.speed = name === 'grandma' || name === 'grandpa' ? 1.45 : 1.6;
-    p.speed += hurry;
-    this.people.push(p);
-    this.scene.add(p);
-    let left = wait;
-    this.updates.push((_, dt) => {
-      if (left > 0) {
-        left -= dt;
-        if (left <= 0) {
-          p.visible = true;
-          p.walkTo(...path);
-        }
-      } else if (!p.path.length) {
-        p.visible = false;
-      }
-    });
-  }
-
-  private getOff(): void {
-    for (let n = 0; n < howManyPeople(this.level); n++) {
-      this.passenger(FOLK[n % FOLK.length]!, { ...DOOR, z: DOOR.z - 0.7 }, 0.7 + n * 1.15, [
-        { ...DOOR, z: DOOR.z + 0.55 },
-        { x: DOOR.x, y: 0, z: STAIR_END },
-        { x: DOOR.x - 0.5, z: 4.7 },
-        { x: -12, z: 5 + (n % 2) * 0.6 },
-        { x: -18.6, z: 2 + (n % 3) },
-      ]);
-    }
-  }
-
-  private getOn(): void {
-    sounds.chime();
-    const folk = [...FOLK].reverse();
-    for (let n = 0; n < howManyPeople(this.level); n++) {
-      this.passenger(
-        folk[n % folk.length]!,
-        { x: -18.4, z: 2 + (n % 3) },
-        0.1 + n * 1.05,
-        [
-          { x: -12, z: 4.9 + (n % 2) * 0.4 },
-          { x: DOOR.x - 0.3, z: 4.5 },
-          { x: DOOR.x, y: 0, z: STAIR_END },
-          { ...DOOR, z: DOOR.z + 0.55 },
-          { ...DOOR, z: DOOR.z - 0.7 },
-        ],
-        0.6,
-      );
-    }
-  }
-
+  private stored: ReturnType<typeof streetCall>['stored'] = {};
   dropShadows = (): void => withoutShadows(this.scene);
   isNear = (): boolean => isNear(this.job);
 
@@ -1260,37 +751,4 @@ function makeMarker(): Group {
     new MeshStandardMaterial({ color: '#ffc400', emissive: '#ffb300', emissiveIntensity: 0.9, roughness: 0.4 }),
   );
   return new Group().add(ring, arrow);
-}
-
-/** Boarding stairs on wheels, from the ground up to the door. */
-function stairs(): Group {
-  const g = new Group();
-  const [steel, tread, rail] = [paint('#e3e6e8', 0.5), paint('#5a6066', 0.8), paint('#c9ced2', 0.35, 0.6)];
-  const top = DOOR.z + 0.55;
-  const steps = 13;
-  for (let n = 0; n < steps; n++) {
-    const t = (n + 0.5) / steps;
-    g.add(box(1.25, 0.05, 0.36, tread, 0, DOOR.y * (1 - t) - 0.02, top + (STAIR_END - top) * t));
-  }
-  const length = Math.hypot(STAIR_END - top, DOOR.y);
-  const lean = Math.atan2(DOOR.y, STAIR_END - top);
-  for (const x of [-0.68, 0.68]) {
-    const side = box(0.07, 0.3, length, steel, x, DOOR.y / 2 - 0.08, (top + STAIR_END) / 2);
-    side.rotation.x = lean;
-    const hand = box(0.05, 0.05, length, rail, x, DOOR.y / 2 + 0.85, (top + STAIR_END) / 2);
-    hand.rotation.x = lean;
-    g.add(side, hand, box(0.05, 0.05, 1, rail, x, DOOR.y + 0.85, top - 0.45), box(0.08, DOOR.y, 0.08, steel, x, DOOR.y / 2, top));
-    for (let n = 0; n <= 6; n++)
-      g.add(box(0.035, 0.9, 0.035, rail, x, DOOR.y * (1 - n / 6) + 0.42, top + ((STAIR_END - top) * n) / 6));
-  }
-  g.add(box(1.35, 0.08, 1, tread, 0, DOOR.y - 0.04, top - 0.45), box(1.5, 0.16, 3.2, steel, 0, 0.32, 1.2));
-  for (const x of [-0.7, 0.7])
-    for (const z of [0, 2.3]) {
-      const wheel = new Mesh(new CylinderGeometry(0.24, 0.24, 0.16, 16).rotateZ(Math.PI / 2), paint('#151617', 0.9));
-      wheel.position.set(x, 0.24, z);
-      g.add(wheel);
-    }
-  const made = bake(g);
-  made.position.x = DOOR.x;
-  return made;
 }

@@ -58,10 +58,16 @@ const SHADER = /* glsl */ `
   }`;
 
 export type Sky = { picture: Texture; light: Texture };
-const skies = new Map<Weather, Sky & {release:()=>void}>();
+const skies = new Map<string, Sky & {release:()=>void}>();
 
+export function clearSkies(){
+  for(const sky of skies.values())sky.release();
+  skies.clear();
+}
 export function skyFor(renderer: WebGLRenderer, weather: Weather): Sky {
-  let sky = skies.get(weather);
+  const size=renderer.getPixelRatio()<1?1024:2048;
+  const key=weather+size;
+  let sky = skies.get(key);
   if (sky) return sky;
   // A half-float panorama and its lighting map occupy several megabytes each.
   // The current weather and the showroom fit in a two-entry cache.
@@ -71,7 +77,7 @@ export function skyFor(renderer: WebGLRenderer, weather: Weather): Sky {
     skies.delete(oldest);
   }
   const mood = MOODS[weather];
-  const target = new WebGLRenderTarget(2048, 1024, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
+  const target = new WebGLRenderTarget(size, size/2, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
   const uniforms = Object.fromEntries(Object.entries({
     top: new Color(mood.top), low: new Color(mood.low), ground: new Color(mood.ground), haze: new Color(mood.fog), sun: new Color(mood.sun), dir: weather==="sunset"||weather==="dawn"?new Vector3(-.38,.125,-.92).normalize():SUN_SEEN,
     clouds: mood.clouds, stars: mood.stars, lamp: 0, power: weather === 'rain' ? .05 : weather === 'night' ? .12 : 1,
@@ -100,7 +106,7 @@ export function skyFor(renderer: WebGLRenderer, weather: Weather): Sky {
   lamp.dispose();
   sheet.geometry.dispose();
   material.dispose();
-  skies.set(weather, sky);
+  skies.set(key, sky);
   return sky;
 }
 

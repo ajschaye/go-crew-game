@@ -180,6 +180,32 @@ export class DriveView {
     renderer.render(this.scene, this.camera);
   }
 
+  /** Let little fingers pop a visible balloon even when it is outside their lane. */
+  tapBalloon(d: Drive, x: number, y: number) {
+    if (!this.confetti) return false;
+    const spot = new Vector3();
+    let best = Infinity;
+    let index = -1;
+    this.tanks.forEach((model, i) => {
+      if (!model.visible || !d.traffic.tanks[i] || d.traffic.tanks[i]!.got) return;
+      spot.copy(model.position);
+      spot.y += 2 * model.scale.y;
+      spot.project(this.camera);
+      if (Math.abs(spot.z) > 1) return;
+      const dx = ((1 + spot.x) * innerWidth) / 2 - x;
+      const dy = ((1 - spot.y) * innerHeight) / 2 - y;
+      const distance = Math.hypot(dx, dy);
+      const radius = (innerHeight * model.scale.y) / (this.camera.position.distanceTo(model.position) * 1.1);
+      if (distance < Math.max(36, radius) && distance < best) {
+        best = distance;
+        index = i;
+      }
+    });
+    if (index < 0) return false;
+    d.traffic.tanks[index]!.got = true;
+    d.tanks++;
+    return true;
+  }
   /** Paper flies from the vehicle. Now and then a rainbow comes too. */
   pop(big: boolean): void {
     this.confetti?.burst(this.vehicle.position.clone().add(new Vector3(0, 2, -2.6)), big ? 130 : 34, big ? 9 : 5);
