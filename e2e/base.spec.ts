@@ -45,6 +45,7 @@ test('practice goes directly to the hose and saves no campaign progress', async 
   const progress = await p.evaluate(() => JSON.parse(localStorage.getItem('go-crew.save')!).players[0]);
   expect(progress.done.truck).toBe(0);
   expect(progress.stats.missions).toBe(1);
+  expect(progress.stats.clean).toBe(0);
 });
 test('custom two-player turns dispatch the requested emergency', async ({ page: p }) => {
   await club(p);
@@ -98,6 +99,8 @@ test('hard holiday flight checks the gate, cargo tags, fuel and replay', async (
   await expect(p.locator('.goal')).toContainText('gate 8');
   await tap(p, '9');
   await expect(p.locator('.goal')).toContainText('gate 8');
+  await tap(p, '9');
+  await expect(p.locator('.task .show-me')).toHaveText('8');
   await tap(p, '8');
   const task = p.locator('.task');
   await expect(p.locator('.goal')).toHaveText('Open the door');
@@ -137,6 +140,9 @@ for (const name of ['Cat on the balcony', 'Storm rescue', 'Stranded family']) {
     await doStop(p);
     await expect(p.getByRole('button', { name: 'You did it!' })).toBeVisible();
     await tap(p, 'Home');
+    await tap(p, 'Badges');
+    await expect(p.locator('.tile:not(.dim)').filter({ hasText: 'First call' })).toBeVisible();
+    await tap(p, 'Back');
     await tap(p, 'My album');
     await expect(p.locator('.photo')).toHaveCount(1);
     await tap(p, 'Mission 1');
@@ -222,4 +228,17 @@ test('ground crew guides a flight, moves stairs, seals cargo and clears departur
   await expect(p.locator('.goal')).toContainText('All clear');
   await tap(p, '✓');
   await expect(p.locator('.goal')).toHaveText('Close the door');
+});
+
+test('graduation keeps the picture and separates flight and fire certificates', async ({ page: p }) => {
+  await seed(p, { done: 10 });
+  await p.goto('/?coarse&debug');
+  await tap(p, 'Player 1, dog');
+  await tap(p, 'Crew Base');
+  await tap(p, 'Badges');
+  const award = p.locator('.diploma');
+  await expect(award).toHaveCount(1);
+  await expect(award).toContainText('🐶');
+  await expect(award).toContainText('Firefighter');
+  await expect(award).toContainText('Easy');
 });

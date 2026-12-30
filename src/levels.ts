@@ -7,6 +7,7 @@ export type Weather = 'day' | 'night' | 'rain' | 'sunset' | 'dawn' | 'dusk';
 
 export type Level = {
   routeOffset?: number;
+  airborne?: boolean;
   hard?: boolean;
   stops: number;
   /** Tanks needed before each stop. */
@@ -49,6 +50,7 @@ function gentler(l: Level): Level {
   const { stuck, change, ...rest } = l.mix;
   return {
     ...l,
+    airborne: true,
     tanks: Math.max(3, l.tanks - 1),
     speed: l.speed * 0.85,
     rest: l.rest * 1.22,
@@ -74,6 +76,7 @@ function busier(l: Level): Level {
   const { slow = 0, stuck = 0 } = l.mix;
   return {
     ...l,
+    airborne: true,
     tanks: l.tanks + 1,
     speed: l.speed * 1.1,
     rest: l.rest * 0.75,

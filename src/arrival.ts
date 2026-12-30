@@ -2,8 +2,9 @@ import { RescueCamera } from './rescueCamera.ts';
 import { Airfield, DOOR } from './airfield.ts';
 import { flurry } from './district.ts';
 import { Assignment } from './bonus.ts';
-import { HoseGeometry } from './hose.ts';
-import { type Trip } from './crew.ts';
+import { equipment } from './equipment.ts';
+import { partnerActions } from './partner.ts';
+import { calm, type Trip } from './crew.ts';
 /** The scene at a stop, where the child walks a crew member around. The rules are in job.ts. */
 import {
   CylinderGeometry,
@@ -25,15 +26,13 @@ import {
 } from 'three';
 import type { PersonName } from './assets.ts';
 import { sounds } from './audio.ts';
-import { Flame, Water } from './effects.ts';
-import { airTank, cutters, firstAidBag, straps, tubeAt } from './gear.ts';
-import { BUCKET, current, isNear, type Job, newJob, type Spot, type Step, type StepId, stepJob } from './job.ts';
+import { Flame } from './effects.ts';
+import { BUCKET, current, isNear, type Job, newJob, type Spot, type StepId, stepJob } from './job.ts';
 import { Ladder } from './ladder.ts';
 import type { Weather } from './levels.ts';
 import { paint } from './models.ts';
 import { Person } from './person.ts';
 import type { Speaker } from './phrases.ts';
-import { cones } from './places.ts';
 import { drops, disposeScene, withoutShadows } from './scene.ts';
 import type { SkinId, StopKind } from './skins.ts';
 import { lightUp, useSky } from './sky.ts';
@@ -41,15 +40,6 @@ import { lightUp, useSky } from './sky.ts';
 import { streetCall, WALL_Z } from './streetCall.ts';
 /** The back step of the truck, where people can sit. */
 const SEAT = new Vector3(-4.72, 0.2, -2);
-/** Where the pump and the ladder controls are, on the near side of the truck. */
-const PUMP = { x: -9.55, z: -0.35 };
-const CONTROLS = { x: -5.3, z: -0.3 };
-const CONES = [
-  [-2.6, 0.6],
-  [0.2, 0.9],
-  [5.9, 0.7],
-  [7.4, -1.2],
-] as const;
 /** How far a thumb moves for full speed. */
 const STICK = 46;
 export class Arrival {
@@ -132,13 +122,14 @@ export class Arrival {
     else {
       const call = streetCall(kind, this.scene, this.job, this.partner, level, weather, activity, this.extra, this.updates);
       this.truck = call.truck;
-      this.stored = call.stored;
+      this.tools = equipment(this.scene, this.crew, this.job, call.stored, this.updates);
       this.friend = call.friend;
       this.ladder = call.ladder;
       this.flames = call.flames;
       this.people = call.people;
       this.balcony = call.balcony;
     }
+    this.help = partnerActions(this.scene, this.partner, this.ladder, this.updates);
     this.listen();
   }
 
@@ -311,8 +302,9 @@ export class Arrival {
 
     this.marker.visible = job.mode === 'walk' && !!step && !this.extra.waiting(job);
     if (step) this.marker.position.set(step.at.x, 0, step.at.z);
-    this.marker.children[1]!.position.y = 2.5 + Math.sin(seconds * 4) * 0.22;
-    this.marker.children[0]!.scale.setScalar(1 + Math.sin(seconds * 4) * 0.08);
+    const pulse = calm() ? 0 : Math.sin(seconds * 4);
+    this.marker.children[1]!.position.y = 2.5 + pulse * 0.22;
+    this.marker.children[0]!.scale.setScalar(1 + pulse * 0.08);
   }
   frame(renderer: WebGLRenderer, seconds: number, dt: number, aspect: number): void {
     this.advance(seconds, dt);
@@ -398,109 +390,6 @@ export class Arrival {
     this.crew.face = Math.atan2(x - this.crew.position.x, z - this.crew.position.z);
   }
 
-  /** What the partner does while the child has a step to do. They always do a part of the same work. */
-  private help(step: Step): void {
-    const { partner } = this;
-    const to = (path: Spot[], move?: string, face?: number) => partner.go(path, move, face);
-    const up = Math.PI;
-    switch (step.id) {
-      case 'open':
-        to([{ x: -6.7, z: 0.6 }], 'idle', -2.1);
-        break;
-      case 'hose':
-        to([{ x: -9.9, z: 0.9 }, PUMP], 'use', up);
-        break;
-      case 'spray':
-        to(
-          [
-            { x: -7, z: 1 },
-            { x: 0.9, z: -0.7 },
-          ],
-          'hold',
-          2.75,
-        );
-        break;
-      case 'tool':
-        this.bringCones();
-        break;
-      case 'door':
-        to([{ x: 5.4, z: -0.5 }], 'idle', -2.6);
-        break;
-      case 'help':
-        to([{ x: 4.3, z: -0.7 }], 'use', -2.7);
-        break;
-      case 'tank':
-        to([{ x: -2, z: 0.6 }, CONTROLS], 'use', up);
-        this.ladder?.moveTo(new Vector3(BUCKET.x, 0.1, BUCKET.z));
-        break;
-      case 'bucket':
-        to([CONTROLS], 'use', up);
-        break;
-      case 'seat':
-        this.bringFirstAid();
-        this.ladder?.fold();
-        break;
-      case 'off':
-        to([{ x: -3.9, z: 2.4 }], 'idle', 0);
-        break;
-      case 'ramp':
-      case 'bags':
-      case 'load':
-        to([{ x: -3.9, z: 2 }], 'use', -Math.PI / 2);
-        break;
-      case 'on':
-        to(
-          [
-            { x: -3.9, z: 5.6 },
-            { x: -10.6, z: 5.9 },
-          ],
-          'idle',
-          2.4,
-        );
-        break;
-      case 'close':
-        to([{ x: -9.4, z: 4.8 }], 'idle', 2.2);
-        break;
-    }
-  }
-
-  private bringCones(): void {
-    const { partner } = this;
-    partner.go([...CONES.map(([x, z]) => ({ x: x - 0.4, z: z + 0.6 })), { x: 5.4, z: -0.4 }], 'idle', -2.6);
-    CONES.forEach(([x, z], n) => {
-      const cone = cones([[0, 0]]);
-      cone.position.set(x, 0, z);
-      cone.visible = false;
-      this.scene.add(cone);
-      this.updates.push(() => {
-        if (partner.path.length < CONES.length + 1 - n) cone.visible = true;
-      });
-    });
-  }
-
-  private bringFirstAid(): void {
-    const { partner } = this;
-    const bag = firstAidBag();
-    const hand = partner.hand('L');
-    bag.position.set(0, 0.16, 0);
-    bag.rotation.x = Math.PI;
-    hand.add(bag);
-    partner.go(
-      [
-        { x: -2.4, z: 0 },
-        { x: -3.3, z: -3 },
-      ],
-      'kneel',
-      -0.9,
-    );
-    this.updates.push(() => {
-      if (partner.path.length || !bag.parent || bag.parent === this.scene) return;
-      this.scene.add(bag);
-      bag.position.set(-3.75, 0, -2.75);
-      bag.rotation.set(0, 0.6, 0);
-    });
-  }
-
   private follow(friend: Person): void {
     const far = Math.hypot(this.job.x - friend.position.x, this.job.z - friend.position.z);
     if (far > 1.35) {
@@ -532,11 +421,11 @@ export class Arrival {
       case 'open':
         return;
       case 'hose':
-        return this.takeHose();
+        return this.tools!.takeHose();
       case 'tool':
-        return this.takeTool();
+        return this.tools!.takeTool();
       case 'tank':
-        return this.wearTank();
+        return this.tools!.wearTank();
       case 'bucket':
         this.ladder?.moveTo(new Vector3(this.balcony!.x, this.balcony!.y, this.balcony!.z + 1.55));
         return;
@@ -544,16 +433,16 @@ export class Arrival {
         return this.comeDown();
       case 'spray':
         for (const f of this.flames) f.life = 0;
-        this.dropTools();
+        this.tools!.dropTools();
         return;
       case 'door':
-        return this.dropTools();
+        return this.tools!.dropTools();
       case 'help':
         if (!this.friend) this.meetFriend('man', { x: 2.7, z: -1.75 }, { x: 2.2, z: -0.9 });
         this.follows = true;
         return;
       case 'seat':
-        this.takeOffTank();
+        this.tools!.takeOffTank();
         return this.sitDown();
       case 'aid':
         return this.bandage();
@@ -568,30 +457,6 @@ export class Arrival {
       case 'on':
         return this.airfield!.getOn();
     }
-  }
-
-  private tankOn: Object3D[] = [];
-  /** Only for smoke. It comes off again once everybody is down. */
-  private wearTank(): void {
-    const { crew } = this;
-    crew.updateMatrixWorld(true);
-    const spine = crew.bone('DEF-spine003');
-    for (const [part, x, y, z] of [
-      [airTank(), 0, 1.16, -0.2],
-      [straps(), 0, 1.2, 0.2],
-    ] as const) {
-      part.position.set(x, y, z);
-      crew.add(part);
-      crew.updateMatrixWorld(true);
-      spine.attach(part);
-      this.tankOn.push(part);
-    }
-    this.stored.tank?.removeFromParent();
-  }
-
-  private takeOffTank(): void {
-    for (const part of this.tankOn) part.removeFromParent();
-    this.tankOn = [];
   }
 
   /** The friend steps from the balcony into the bucket, and the ladder brings both of them down. */
@@ -646,69 +511,9 @@ export class Arrival {
     arm?.add(wrap);
   }
 
-  private held: Object3D[] = [];
-  private dropTools(): void {
-    for (const o of this.held) {
-      o.removeFromParent();
-      o.traverse((p) => {
-        if (p instanceof Mesh) p.geometry.dispose();
-      });
-    }
-    this.held = [];
-  }
-
-  private takeHose(): void {
-    const mouth = tubeAt(0.05, 0.036, 0.1, '#1c1d1f', 0.6);
-    mouth.position.y = 0.2;
-    const nozzle = new Group().add(tubeAt(0.028, 0.034, 0.3, '#b98a2c', 0.3), mouth);
-    nozzle.position.set(0, 0.09, 0.05);
-    nozzle.rotation.x = 0.1;
-    this.crew.hand('R').add(nozzle);
-    const cloth = new MeshStandardMaterial({ color: '#b8a67c', roughness: 0.95 });
-    const hose = new Mesh(new HoseGeometry(), cloth);
-    hose.castShadow = true;
-    hose.frustumCulled = false;
-    const water = new Water();
-    this.scene.add(hose, water);
-    this.held = [nozzle, hose, water];
-    const [tip, outlet] = [new Vector3(), new Vector3(-9.2, 0.98, -0.92)];
-    this.stored.hose?.removeFromParent();
-    let pressure = 0;
-    this.updates.push((seconds, dt) => {
-      if (!hose.parent) return;
-      pressure = Math.max(0, Math.min(1, pressure + dt * (this.job.aim ? 3 : -2)));
-      nozzle.rotation.x = 0.1 + pressure * 0.038 * Math.sin(seconds * 29);
-      nozzle.getWorldPosition(tip);
-      const { x, z } = this.job;
-      const flat =
-        tip.distanceTo(outlet) > 0.6
-          ? [
-              outlet,
-              new Vector3(-9.1, 0.35, -0.35),
-              new Vector3(-8.4, 0.06, 0.5),
-              new Vector3((x - 8.4) / 2, 0.06, Math.max(z, -0.4) + 1.1),
-              new Vector3(x - 0.5, 0.08, z + 0.7),
-              new Vector3(x - 0.18, 0.75, z + 0.2),
-              tip.clone(),
-            ]
-          : [outlet, tip.clone()];
-      hose.geometry.bend(flat, pressure);
-      const { aim } = this.job;
-      water.visible = this.job.mode === 'spray' && !!aim;
-      if (aim) water.update(seconds, tip, new Vector3(aim.x, aim.y, WALL_Z + 0.15), pressure);
-    });
-  }
-
-  private takeTool(): void {
-    const tool = cutters();
-    tool.position.set(0, 0.08, 0.05);
-    this.crew.hand('R').add(tool);
-    this.held = [tool];
-    this.stored.tool?.removeFromParent();
-  }
-
   private truck: Object3D | null = null;
-  private stored: ReturnType<typeof streetCall>['stored'] = {};
+  private tools?: ReturnType<typeof equipment>;
+  private help: ReturnType<typeof partnerActions>;
   dropShadows = (): void => withoutShadows(this.scene);
   isNear = (): boolean => isNear(this.job);
 

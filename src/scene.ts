@@ -89,7 +89,8 @@ export class DriveView {
   }
   private confetti: Confetti | null = null;
   private rainbow: Group | null = null;
-  private rainbowAt = -1;
+  private rainbowAt = -Infinity;
+  private crossed = false;
   private drawn = 0;
 
   constructor(skin: SkinId, levelNumber: number, weather: Weather, little = false, trip?: Trip) {
@@ -262,7 +263,16 @@ export class DriveView {
     this.confetti?.update(dt);
     this.fair?.tick(d.distance, seconds);
     if (!this.rainbow) return;
-    if (this.rainbowAt === -2) this.rainbowAt = d.distance + 75;
+    if (this.rainbowAt === -2) {
+      this.rainbowAt = d.distance + 75;
+      this.crossed = false;
+    }
+    if (!this.crossed && this.rainbowAt > 0 && d.distance >= this.rainbowAt - 4) {
+      this.crossed = true;
+      if (!calm()) {
+        for (const side of [-1, 1]) this.confetti?.burst(new Vector3(6 * side, 2.2, -3.5), 85, 11);
+      }
+    }
     this.rainbow.visible = this.rainbowAt > d.distance - 12;
     this.rainbow.position.z = d.distance - this.rainbowAt;
   }

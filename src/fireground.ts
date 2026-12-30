@@ -7,7 +7,7 @@ import { dampWindow } from './incident.ts';
 import { HoseGeometry } from './hose.ts';
 import { prefs, calm } from './crew.ts';
 import { Person } from './person.ts';
-import { sounds } from './audio.ts';
+import { radio, sounds } from './audio.ts';
 import type { Job } from './job.ts';
 
 export function bakery() {
@@ -125,7 +125,11 @@ export function fireground(
     new Vector3(0.44, 0.1, 0.42),
     tip,
   ];
-  let sound = 0;
+  const point = lettering('▼', '#ffeb72', 1.1, 1.1);
+  point.visible = false;
+  scene.add(point);
+  let assisted = false,
+    sound = 0;
   updates.push((t, dt) => {
     sparks.visible = !calm() && !prefs.steady;
     embers.needsUpdate = true;
@@ -148,10 +152,18 @@ export function fireground(
     }
     hose.visible = job.mode === 'spray' && !partner.path.length;
     stream.visible = false;
+    const target = job.fires.find((f) => f.life > 0);
+    const help = job.mode === 'spray' && !!target && (job.missedSpray ?? 0) > 1.8;
+    point.visible = help;
+    if (help && target) {
+      point.position.set(target.x, target.y + 2.36 + (calm() ? 0 : 0.16 * Math.sin(t * 4)), z + 0.9);
+      if (!assisted) radio('Move your finger to the fire under the arrow. Hold it there.');
+    }
+    assisted = help;
     if (!hose.visible) return;
     partner.hand('R').getWorldPosition(tip);
     hose.geometry.bend(line, 1);
-    const fire = job.fires.find((f) => f.life > 0);
+    const fire = target;
     if (!fire || (!job.aim && job.time < 4)) return;
     stream.visible = true;
     aim.set(fire.x, fire.y + 0.74, z + 0.35);

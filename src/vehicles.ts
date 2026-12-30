@@ -100,6 +100,8 @@ export function instruments(camera: PerspectiveCamera, truck: boolean) {
 }
 
 export function airframe(ride: Group, scene: Scene) {
+  const sleeves: Mesh[] = [];
+  let reverse = 0;
   const spoiler: Mesh[] = [],
     doors: Mesh[] = [],
     lamps: Mesh[] = [];
@@ -124,6 +126,12 @@ export function airframe(ride: Group, scene: Scene) {
       };
     }
   for (const s of [-1, 1]) {
+    // Sliding nacelle sleeves expose the dark cascade grilles during the landing roll.
+    const grille = cylinder(rubber, 0.412, 0.26, s * 1.85, 0.97, -0.91);
+    const sleeve = cylinder(silver, 0.423, 0.31, s * 1.85, 0.97, -0.91, 0.41);
+    grille.rotation.x = sleeve.rotation.x = Math.PI / 2;
+    ride.add(grille, sleeve);
+    sleeves.push(sleeve);
     const panel = box(1.55, 0.052, 0.36, silver, s * 2.48, 1.59, 0.37);
     const door = box(0.49, 0.061, 1.03, white, s * 0.79, 1.15, 0.21);
     const light = box(0.19, 0.13, 0.17, glow('#fffcee'), s * 1.06, 1.44, -0.67);
@@ -139,6 +147,8 @@ export function airframe(ride: Group, scene: Scene) {
   return (d: Drive, h: number, t: number, dt: number) => {
     const landing = d.stopAt !== null,
       rolling = landing && h < 0.2;
+    reverse += ((rolling && d.speed > 5 ? 1 : 0) - reverse) * (1 - Math.exp(-dt * 7));
+    for (const sleeve of sleeves) sleeve.position.z = -0.91 + 0.265 * reverse;
     beacon.visible = prefs.steady || t % 1.2 < 0.19;
     flex.value = calm() ? 0 : Math.min(0.021, h * 0.0011) + 0.004 * Math.sin(t * 3) + 0.005 * Math.abs(d.sideSpeed / 11);
     for (const [i, door] of doors.entries()) door.rotation.z = (i ? -1 : 1) * 1.39 * Math.min(1, Math.max(0, (24 - h) / 7));

@@ -1,3 +1,4 @@
+import { surfaceHeight } from './road.ts';
 import { tread, airframe, truckCab } from './vehicles.ts';
 import { Group, Mesh, PointLight, Vector3, type Scene } from 'three';
 import { box, paint, lettering } from './models.ts';
@@ -72,6 +73,10 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
   const shadow = box(truck ? 2 : 2.5, 0.004, truck ? 6 : 4, glow('#112134'), 0, 0.026, 0);
   Object.assign(shadow.material, { transparent: true, opacity: 0.29 });
   scene.add(shadow);
+  const resting = wheels.map((w) => w.position.y);
+  let bounce = 0,
+    pitch = 0,
+    roll = 0;
   let lean = 0,
     yaw = 0;
   return (drive: Drive, seconds: number, height: number, dt: number) => {
@@ -83,21 +88,37 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
     lean += (turn - lean) * eased;
     yaw += (sideSpeed - yaw) * eased;
     const lift = height > 1 && height < 32;
-    ride.position.y = (truck ? 0.018 * Math.sin(distance * 1.9) : 0.105 * Math.sin(seconds * 2.1)) * cruise * (reduced ? 0 : 1);
+    if (truck && !reduced && wheels.length) {
+      let liftSum = 0,
+        fore = 0,
+        side = 0;
+      for (let i = 0; i < wheels.length; i++) {
+        const w = wheels[i]!.position;
+        const y = surfaceHeight(ride.position.x + w.x * ride.scale.x, distance - w.z * ride.scale.z);
+        liftSum += y;
+        fore -= w.z * y;
+        side += w.x * y;
+        // Tire contact follows the surface while the heavier cab settles more slowly.
+        w.y = resting[i]! + (y - bounce) / ride.scale.y + pitch * w.z - roll * w.x;
+      }
+      const response = 1 - Math.exp(-dt * 12);
+      bounce += (liftSum / wheels.length - bounce) * response;
+      pitch += (fore / (wheels.length * 4) - pitch) * response;
+      roll += (side / wheels.length - roll) * response;
+    }
+    ride.position.y = truck ? bounce : reduced ? 0 : 0.105 * Math.sin(seconds * 2.1) * cruise;
     ride.rotation.set(
       reduced
         ? 0
         : truck
-          ? braking
-            ? -0.045
-            : 0.026 * (1 - cruise)
+          ? pitch + (braking ? -0.045 : 0.026 * (1 - cruise))
           : lift
             ? stopAt
               ? -0.08
               : 0.09
             : Math.sin(seconds * 1.8) * 0.009,
       -yaw * (truck ? 0.014 : 0.016),
-      -lean * (reduced ? 0.03 : truck ? 0.054 : 0.44),
+      roll - lean * (reduced ? 0.03 : truck ? 0.054 : 0.44),
     );
     shadow.position.set(ride.position.x, 0.026 - height, 0);
     shadow.visible = height < 2;

@@ -46,6 +46,7 @@ export type Trip = {
 export type Stats = {
   teamwork: number;
   missions: number;
+  calls: number;
   people: number;
   fires: number;
   flights: number;
@@ -71,6 +72,7 @@ export type Stats = {
 export const blank = (): Stats => ({
   teamwork: 0,
   missions: 0,
+  calls: 0,
   people: 0,
   fires: 0,
   flights: 0,

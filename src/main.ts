@@ -244,6 +244,7 @@ async function start(player: Player, skin: SkinId, level: number, trip?: Trip): 
         const log = profile(member);
         if (trip?.activity === 'team') log.teamwork++;
         log.missions++;
+        if (skin === 'truck') log.calls++;
         if (trip?.activity === 'pet') log.pets++;
         log.flights += result.flights;
         log.people += result.people;

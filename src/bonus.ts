@@ -1,3 +1,5 @@
+import { Person } from './person.ts';
+import { matchingButtons } from './guidance.ts';
 import type { Season, Trip } from './crew.ts';
 import { Group, Mesh, type Scene, Vector3 } from 'three';
 import { action } from './controls.ts';
@@ -31,6 +33,9 @@ export class Assignment {
   private cart?: Group;
   private pump?: Group;
   private moving?: Group;
+  private owner?: Person;
+  private returned = false;
+  private grip = new Vector3();
   private pipe?: Mesh<HoseGeometry>;
   private hydrate = false;
   private supply?: Mesh<HoseGeometry>;
@@ -161,6 +166,11 @@ export class Assignment {
         parcel.add(number);
         this.tools.add(parcel);
         this.moving = parcel;
+        const owner = new Person('woman', -7.25, 4.15, 0.87);
+        owner.visible = false;
+        owner.gesture = 'wave';
+        this.owner = owner;
+        this.tools.add(owner);
         add('bags', {
           icon: '🧳',
           label: 'Find the star bag',
@@ -248,23 +258,9 @@ export class Assignment {
       this.pulse = 0;
       e.action();
     };
-    const group = h('div', { class: 'sort' });
-    if (e.match) {
-      for (const opt of e.choices!)
-        group.append(
-          action(
-            opt,
-            () => {
-              if (e.match === opt) finish();
-              else {
-                sounds.bump();
-                radio(e.label);
-              }
-            },
-            'act',
-          ),
-        );
-    } else group.append(action(e.label, finish, 'red act', e.icon));
+    const group = e.match
+      ? matchingButtons(e.choices!, e.match, finish)
+      : h('div', { class: 'sort' }, action(e.label, finish, 'red act', e.icon));
     const progress = h('progress', { label: e.label });
     progress.max = 1;
     progress.value = 0;
@@ -278,13 +274,34 @@ export class Assignment {
     const assignment = this.active(job);
     if (this.cart) this.cart.visible = current(job)?.id === 'ramp' && !!assignment;
     if (this.pump) this.pump.visible = assignment?.label === 'Fill the tank';
-    if (this.moving) this.moving.visible = current(job)?.id === 'bags' && !!assignment;
+    if (this.moving && this.owner) {
+      const owner = this.owner;
+      owner.visible = this.moving.visible = this.returned ? owner.path.length > 0 : current(job)?.id === 'bags' && !!assignment;
+      if (owner.visible) {
+        owner.update(dt);
+        owner.hand('R').getWorldPosition(this.grip);
+        this.grip.y = Math.max(0.33, this.grip.y - 0.28);
+        if (this.returned) this.moving.position.copy(this.grip);
+      }
+    }
     if (!assignment || !this.busy) return;
     this.pulse = Math.min(1, this.pulse + dt * (this.fueling ? 0.52 : 1.05));
     if (this.indicator) this.indicator.value = this.pulse;
     if (this.cart?.visible) this.cart.position.x = -5.85 - 5 * this.pulse * this.pulse;
-    if (this.moving?.visible) {
-      this.moving.position.set(-5.75 - 2 * this.pulse, 0.5 + Math.sin(this.pulse * Math.PI) * 1.2, 4.9 - this.pulse);
+    if (this.moving?.visible && this.owner && !this.returned) {
+      this.owner.gesture = 'hold';
+      this.moving.position.set(-5.75, 0.5, 4.9).lerp(this.grip, this.pulse);
+      this.moving.position.y += Math.sin(this.pulse * Math.PI) * 0.66;
+      if (this.pulse === 1) {
+        this.returned = true;
+        this.owner.gesture = 'idle';
+        this.owner.talking = 1;
+        this.owner.go([
+          { x: -12, z: 6.6 },
+          { x: -19, z: 6.6 },
+        ]);
+        radio('My suitcase! Thank you!');
+      }
     }
     if (this.pipe && this.fueling) {
       this.pipe.geometry.bend(

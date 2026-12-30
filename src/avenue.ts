@@ -1,3 +1,4 @@
+import { repair } from './road.ts';
 import { Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, type Material, type Object3D } from 'three';
 import { bake, glow } from './bake.ts';
 import { box, lettering, paint, TRAFFIC } from './models.ts';
@@ -69,7 +70,7 @@ export function extraBlock(block: Group, parts: Group, piece: number, level: num
     crack.rotation.y = 0.26 + 0.24 * (n % 2 ? -1 : 1);
     parts.add(crack);
   }
-  parts.add(box(1.46, 0.014, 2.3, patch, -3.12, 0.028, -55));
+  parts.add(box(repair.width, 0.014, repair.length, patch, repair.x, 0.028, -repair.ahead));
   for (const side of [-1, 1]) {
     for (let n = 0; n < 5; n++) {
       const z = -14.8 - n * 2.5;
@@ -207,10 +208,15 @@ export function signals(model: Group) {
     );
   model.add(lights);
   return (c: Car, d: number, t: number) => {
-    const move = c.turnEnd > c.turnStart && d >= c.turnStart - 12 && d <= c.turnEnd;
-    lights.visible = move || c.kind === 'stuck';
+    const move = c.from !== c.to && d >= c.turnStart - 12 && d <= c.turnEnd;
+    const parked = c.kind === 'pull' && d > c.turnEnd;
+    lights.visible = move || parked || c.kind === 'stuck';
     for (const [n, l] of lights.children.entries())
       l.visible =
-        n % 2 ? d < c.turnStart + 7 : (prefs.steady || Math.sin(t * 9) > 0) && (c.kind === 'stuck' || n < 2 === c.from > c.to);
+        n % 2
+          ? c.kind === 'pull'
+            ? d >= c.meet - 25
+            : c.kind === 'stuck' || d < c.turnStart + 7
+          : !parked && (prefs.steady || Math.sin(t * 9) > 0) && (c.kind === 'stuck' || n < 2 === c.from > c.to);
   };
 }

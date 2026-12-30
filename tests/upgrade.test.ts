@@ -43,3 +43,33 @@ describe('advanced calls', () => {
     expect(reportText()).toContain('truck · 25 fps');
   });
 });
+
+import { repair, surfaceHeight } from '../src/road.ts';
+import { BEHIND, carAt, Traffic } from '../src/traffic.ts';
+
+it('only wheels over the road repair climb it', () => {
+  const d = repair.ahead - BEHIND;
+  expect(surfaceHeight(repair.x, d)).toBeGreaterThan(0.035);
+  expect(Math.abs(surfaceHeight(0, d))).toBeLessThan(0.01);
+});
+it('yielding traffic slows down and stops at the kerb', () => {
+  const traffic = new Traffic(levelFor('truck', 'easy', 1), 1, 0);
+  traffic.extend(50);
+  const car = traffic.cars.find((c) => c.kind === 'pull')!;
+  const speed = (d: number) => carAt(car, d + 1) - carAt(car, d);
+  expect(speed(car.turnStart - 1)).toBeGreaterThan(speed(car.meet - 2));
+  expect(speed(car.meet)).toBe(0);
+});
+
+it('guides a child who keeps missing a window and clears the hint on contact', () => {
+  const job = newJob('fire', 1, true);
+  job.mode = 'spray';
+  job.index = 2;
+  job.aim = { x: -12, y: 1 };
+  for (let i = 0; i < 40; i++) stepJob(job, 0.05);
+  expect(job.missedSpray).toBeGreaterThan(1.8);
+  const fire = job.fires[0]!;
+  job.aim = { x: fire.x, y: fire.y + 0.8 };
+  stepJob(job, 0.05);
+  expect(job.missedSpray).toBe(0);
+});

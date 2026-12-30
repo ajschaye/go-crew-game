@@ -1,3 +1,4 @@
+import { BLOCK_LENGTH } from './road.ts';
 import { Person } from './person.ts';
 import { calm, prefs } from './crew.ts';
 import { AdditiveBlending } from 'three';
@@ -329,7 +330,7 @@ export const shopGlass = (night: boolean) =>
 /** An avenue. Each piece is one block with a crossing at its near end. */
 function city(weather: Weather, level = 1, season: Season = 'Summer', little = false): Place {
   const updates: ((t: number) => void)[] = [];
-  const gap = 66;
+  const gap = BLOCK_LENGTH;
   const poolCanvas = document.createElement('canvas');
   poolCanvas.width = poolCanvas.height = 64;
   const ctx = poolCanvas.getContext('2d')!,

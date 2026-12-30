@@ -28,12 +28,22 @@ export type Car = {
   turnStart: number;
   turnEnd: number;
   hit: boolean;
+  airborne?: boolean;
 };
 export type Tank = { id: number; x: number; at: number; got: boolean };
 /** `lane` is the one kept open. */
 export type Row = { meet: number; lane: number };
 
-export const carAt = (c: Car, distance: number): number => c.meet - (c.meet - distance) * c.pace;
+export function carAt(c: Car, distance: number): number {
+  const at = c.meet - (c.meet - distance) * c.pace;
+  if (c.kind !== 'pull' || c.airborne) return at;
+  // Work backwards from the planned meeting point. Brake along the curb
+  // after changing lanes. Reach zero speed without reversing or overshooting.
+  const span = Math.min(18, c.meet - c.turnEnd);
+  if (span <= 0) return at;
+  const left = Math.max(0, c.meet - distance);
+  return c.meet - c.pace * (left > span ? left - span * 0.5 : (left * left) / (2 * span));
+}
 
 export function carX(c: Car, distance: number): number {
   const t = Math.min(1, Math.max(0, (distance - c.turnStart) / (c.turnEnd - c.turnStart)));
@@ -163,7 +173,10 @@ export class Traffic {
         : makeCar(this.count++, kind, lane, kind === 'pull' ? side * KERB : LANES[lane]!, meet, look),
     ];
     if (!open) tries.push(makeCar(this.count++, outer && this.level.mix.stuck ? 'stuck' : 'slow', lane, LANES[lane]!, meet, look));
-    for (const car of tries) if (car.kind === 'pull') car.turnStart += (look % 7) + (this.level.hard ? 6 : 0);
+    for (const car of tries) {
+      if (this.level.airborne) car.airborne = true;
+      if (car.kind === 'pull') car.turnStart += (look % 7) + (this.level.hard ? 6 : 0);
+    }
     const fits = tries.find((c) => !this.cars.some((o) => clash(c, o)) && !this.tanks.some((t) => covers(c, t)));
     if (fits) this.cars.push(fits);
   }

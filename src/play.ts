@@ -1,3 +1,4 @@
+import { matchingButtons } from './guidance.ts';
 import { carX } from './traffic.ts';
 import { action } from './controls.ts';
 import { Highlights } from './replay.ts';
@@ -573,25 +574,7 @@ export class Play {
       if (near && sort) {
         const goal = bagTag(job);
         set(this.goal, '🧳 ' + goal + ' → ?');
-        this.task.replaceChildren(
-          h(
-            'div',
-            { class: 'sort' },
-            ...tags.map((tag) =>
-              action(
-                tag,
-                () => {
-                  if (tag === goal) act();
-                  else {
-                    sounds.bump();
-                    radio('Match the shape');
-                  }
-                },
-                'act',
-              ),
-            ),
-          ),
-        );
+        this.task.replaceChildren(matchingButtons(tags, goal, act));
       }
       if (job.mode === 'watch') {
         this.task.replaceChildren(
@@ -642,9 +625,13 @@ export class Play {
       this.idle = 0;
       if (job.mode === 'walk' && !near) {
         radio('Tap Walk here. Follow the yellow arrow.');
-        if (!calm()) this.goal.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], 620);
+        this.task.querySelector('button')?.classList.add('show-me');
       } else if (job.mode === 'spray') radio('Hold your finger on a flame until the check appears.');
-      else if (job.mode !== 'act') this.talk(step.line);
+      else if (job.mode === 'walk') {
+        const choices = this.task.querySelectorAll('button');
+        if (choices.length === 1) choices[0]!.classList.add('show-me');
+        this.talk(step.line);
+      }
     }
   }
 
@@ -714,13 +701,17 @@ export class Play {
       ...this.score,
       bonus: this.firstThree === 3,
       photo: this.memories.photo,
-      clean: !this.drive.hits,
+      clean: this.o.trip?.activity !== 'practice' && !this.drive.hits,
       night: this.drive.level.weather === 'night',
     });
     const shown = this.o.settings.timer ? `You did it! ${Math.round(this.drive.time)} seconds` : 'You did it!';
     const next = !this.o.trip && this.o.level < LEVELS ? [button('Next', this.o.next, { class: 'red big' })] : [];
     const award =
-      this.o.level === 10 && !this.o.trip ? '🎓 Go Crew graduate!' : this.drive.hits ? '🏅 Mission complete!' : '🏆 No hits!';
+      this.o.level === 10 && !this.o.trip
+        ? '🎓 Go Crew graduate!'
+        : this.drive.hits || this.o.trip?.activity === 'practice'
+          ? '🏅 Mission complete!'
+          : '🏆 No hits!';
     this.ask([
       heading('You did it!', shown),
       h('p', { class: 'medal' }, award + (this.firstThree === 3 ? '  🎯 First three in a row!' : '')),

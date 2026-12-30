@@ -193,7 +193,7 @@ export function base(player: Player, go: Go) {
   function badges() {
     const p = player;
     const earned: [string, string, number | boolean][] = [
-      ['🚒', 'First call', stats.fires || p.done.truck || p.doneHard.truck],
+      ['🚒', 'First call', stats.calls || stats.fires || p.done.truck || p.doneHard.truck],
       ['🪽', 'Pilot', stats.flights || p.done.plane || p.doneHard.plane],
       ['🛡️', 'No hits', stats.clean],
       ['🎯', 'First three', stats.bonus],
@@ -219,7 +219,21 @@ export function base(player: Player, go: Go) {
           h('div', { class: 'tile' + (yes ? '' : ' dim') }, h('span', {}, yes ? icon : '🔒'), title),
         ),
       ),
-      ...(earned.slice(-2).some((row) => row[2]) ? [h('p', { class: 'diploma' }, '🎓 Go Crew graduate  ' + PICTURES[p.picture])] : []),
+      ...[p.done, p.doneHard].flatMap((record, mode) =>
+        (['truck', 'plane'] as const)
+          .filter((vehicle) => record[vehicle] === 10)
+          .map((vehicle) =>
+            h(
+              'section',
+              { class: 'diploma' },
+              h('strong', {}, '★  GO CREW  ★'),
+              h('span', {}, PICTURES[p.picture]),
+              h('b', {}, 'Go Crew graduate'),
+              h('small', {}, vehicle === 'truck' ? 'Firefighter' : 'Pilot'),
+              h('small', {}, '10 missions complete  ·  ' + (mode ? 'Hard' : 'Easy')),
+            ),
+          ),
+      ),
     );
   }
   function gear() {

@@ -40,6 +40,7 @@ export type Step = {
 export type Fire = { x: number; y: number; life: number };
 export type Job = {
   spread?: boolean;
+  missedSpray?: number;
   risk?: Fire;
   kind: StopKind;
   hard: boolean;
@@ -304,11 +305,15 @@ export function stepJob(job: Job, dt: number, push: Spot | null = null): StepId 
       job.fires.push(job.risk);
     }
     const { aim } = job;
+    let onTarget = false;
     for (const fire of job.fires) {
       const wet = aim && Math.hypot(fire.x - aim.x, fire.y + 0.8 - aim.y) < HOSE_REACH + (job.hard ? 0 : 0.18);
+      if (wet && fire.life > 0) onTarget = true;
       if (wet) fire.life = Math.max(0, fire.life - dt / SOAK);
       else if (job.hard && fire.life > 0) fire.life = Math.min(1, fire.life + REGROW * dt);
     }
+    if (onTarget) job.missedSpray = 0;
+    else if (aim) job.missedSpray = (job.missedSpray ?? 0) + dt;
     if (job.fires.some((f) => f.life > 0)) return null;
     job.aim = null;
   } else {

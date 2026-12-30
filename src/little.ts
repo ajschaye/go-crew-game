@@ -39,7 +39,7 @@ export class Little {
   constructor(o: Options) {
     this.o = o;
     // Another road each time, because the same child will ask for this again and again.
-    this.drive = newDrive(1, 1 + Math.floor(Math.random() * 900), LITTLE_LEVEL);
+    this.drive = newDrive(1, 1 + Math.floor(Math.random() * 900), { ...LITTLE_LEVEL, airborne: o.skin === 'plane' });
     this.view = new DriveView(o.skin, 1, LITTLE_LEVEL.weather, true);
     o.ui.replaceChildren(h('div', { class: 'hud' }, this.row, holdButton('Grown-ups: hold', o.home)));
     this.showRow();

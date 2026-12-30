@@ -763,8 +763,46 @@ button.red,
 }
 .diploma {
   padding: 20px;
-  background: #ffec9f;
-  border: 3px double #aa6900;
+  margin: 16px auto;
+  width: min(92%, 420px);
+  background: radial-gradient(ellipse, #fffef8, #fff3ce);
+  color: #153c61;
+  border: 7px double #ba7915;
+  border-radius: 14px;
+  display: grid;
+  gap: 5px;
+  font-size: clamp(18px, 3vh, 25px);
+}
+.diploma strong {
+  letter-spacing: 0.14em;
+  color: #925000;
+  font-size: 0.75em;
+}
+.diploma span {
+  font-size: 2.25em;
+}
+button.show-me {
+  position: relative;
+  outline: 4px solid white;
+  box-shadow: 0 0 0 8px #12365a;
+}
+button.show-me::before {
+  position: absolute;
+  content: '👇';
+  font-size: 36px;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.calm) body:not(.calm) button.show-me::before {
+    animation: point-down 0.78s ease-in-out 3 alternate;
+  }
+}
+@keyframes point-down {
+  from { transform: translate(-50%, -10px); }
+  to { transform: translate(-50%, 0); }
 }
 .advanced {
   pointer-events: auto;
