@@ -312,7 +312,9 @@ export class Play {
       this.talk(soon.line);
     }
     this.bubbleLeft -= elapsed;
-    const head = line && this.bubbleLeft > 0 && this.panel.hidden ? this.arrival!.headOf(LINES[line]) : null;
+    // A lingering speech button over a window would eat the first touch of the hose.
+    const canRead = this.panel.hidden && this.arrival!.job.mode !== 'spray';
+    const head = line && this.bubbleLeft > 0 && canRead ? this.arrival!.headOf(LINES[line]) : null;
     bubble.hidden = !head;
     if (!head) return;
     const [w, high] = [bubble.offsetWidth, bubble.offsetHeight];
