@@ -1,0 +1,37 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #9fd3f5; color: #14213d;
+  font: 600 18px/1.35 ui-rounded, system-ui, sans-serif;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+[hidden] { display: none !important; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+button {
+  font: inherit; color: #fff; background: #c8201e; border: 0; border-radius: 14px;
+  min-height: 48px; padding: 0 22px; touch-action: manipulation;
+}
+#hud {
+  position: fixed; display: flex; gap: 12px; align-items: center; justify-content: space-between;
+  top: max(12px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right)); pointer-events: none;
+}
+#hud button { pointer-events: auto; }
+#hits, #notice { background: #ffffffd9; border-radius: 14px; padding: 11px 16px; }
+#notice { position: fixed; top: 76px; left: 50%; translate: -50%; margin: 0; width: max-content; max-width: 90vw; pointer-events: none; }
+#readout {
+  position: fixed; left: max(16px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom));
+  font: 13px/1.5 ui-monospace, monospace; background: #14213dcc; color: #fff; padding: 6px 10px;
+  border-radius: 8px; white-space: pre-wrap; pointer-events: none;
+}
+#menu {
+  position: fixed; inset: 0; margin: auto; width: min(480px, 92vw); height: fit-content; max-height: 94dvh; overflow: auto;
+  background: #fffffff2; border-radius: 26px; padding: 22px 28px; text-align: center;
+}
+#menu h1 { margin: 0; font-size: 40px; color: #c8201e; }
+#menu p { margin: 8px 0 14px; }
+#go { font-size: 34px; min-height: 78px; width: 200px; border-radius: 24px; }
+fieldset { border: 0; padding: 0; margin: 16px 0 0; }
+fieldset label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; }
+input { width: 22px; height: 22px; accent-color: #c8201e; }
+.tip { font-size: 14px; font-weight: 400; }

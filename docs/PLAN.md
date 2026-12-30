@@ -1,20 +1,18 @@
 # Go Crew! plan
 
-Items marked **(proposed)** are suggestions that have not been confirmed yet.
-
 ## Decisions
 
 | Topic | Decision |
 |---|---|
 | Players | Two kids, ages 5 and 7. They are fine with losing. |
 | Platform | Web browser, built with Three.js. No Unity. Models made in Blender. |
-| Devices | iPad mini and iPhone Duo. No keyboard. |
+| Devices | iPad mini, and the 7.6-inch inner screen of the iPhone Duo. No keyboard. |
 | Steering | Tilt the device left and right. No up and down in the first version. |
 | Skins | Fire truck and airplane, on one shared engine |
 | Levels | 10 per skin, each harder than the last |
 | Look | Realistic, age appropriate, no blood |
-| Reading | Very basic words in the fire skin, for the 7-year-old |
-| Site and repo | `go-crew.vercel.app`, `ajschaye/go-crew-game`, public |
+| Reading | Very basic words in both skins. Tapping a word reads it aloud, so the 5-year-old can play too. |
+| Site and repo | `go-crew-game.vercel.app`, `ajschaye/go-crew-game`, private |
 
 ## One engine, two skins
 
@@ -24,7 +22,7 @@ vehicle, scenery, traffic, pickup, sounds and list of tasks. The engine never ch
 | | Fire truck | Airplane |
 |---|---|---|
 | Place | New York City style streets | Sky between airports |
-| Vehicle | FDNY-style quint: pump, water tank, hoses, ladder | Passenger plane, passengers visible behind the pilot |
+| Vehicle | New York style quint (pump, water tank, hoses, ladder) in red and white, with Go Crew markings and no FDNY name or badge | Passenger plane, passengers visible behind the pilot |
 | Traffic | Most cars pull over for the siren; some are slow or stuck | Other planes to fly around |
 | Pickup | Water tanks | Fuel tanks |
 | At a stop | Fire or crash | Airport |
@@ -33,9 +31,11 @@ vehicle, scenery, traffic, pickup, sounds and list of tasks. The engine never ch
 ## Rules
 
 - **Moving:** the vehicle goes forward by itself. The player steers around obstacles.
-- **Pickups:** each leg needs a set number of tanks before its stop. **(proposed)** The stop appears only once the player
+- **Pickups:** each leg needs a set number of tanks before its stop. The stop appears only once the player
   has enough, so missing tanks means a longer drive and never a dead end.
 - **Hits:** a parent setting with three choices: 1 hit restarts the level (the default), 3 hits, or no limit.
+- **Losing:** the level restarts from its beginning, even after the first stop.
+- **Progress:** one slot for each child, saved on that device only.
 - **Timer:** off by default, with a setting to turn it on.
 - **Stops:** one in early levels, two or three in later ones.
 
@@ -49,7 +49,7 @@ The player walks freely, with a thumb control. A glowing marker shows the next s
 - **Airport:** park, open the door, help passengers off, unload luggage. If another stop follows, new passengers and
   their luggage board before takeoff. At the last stop everyone gets off.
 
-## Levels (proposed starting numbers, to tune with the kids)
+## Levels (starting numbers, to tune with the kids)
 
 | Level | Stops | Tanks per leg | What is new |
 |---|---|---|---|
@@ -73,9 +73,9 @@ Every course is checked by a test that proves there is always a gap wide enough 
   turn on rotation lock.
 - The game sets "straight ahead" from how the device is held at the start of each level. A tilt sensitivity setting
   is included.
-- **(proposed)** If tilt is refused or missing, holding the left or right side of the screen steers instead.
-- The iPhone Duo folds. The layout must fit both its screens and survive opening or closing in the middle of a level,
-  which pauses the game.
+- If tilt is refused or missing, holding the left or right side of the screen steers instead.
+- The iPhone Duo folds. The game is laid out for the inner screen only. Folding it in the middle of a level pauses
+  the game.
 
 ## Stages
 
@@ -95,11 +95,3 @@ Done when all 20 levels play from the home screen to the finish on both devices.
 
 The biggest risk is realistic models running smoothly on a tablet and phone. Stage 2 sets a size budget for models
 and tests on the real devices before all the art is made.
-
-## Open questions
-
-1. FDNY look: real name and badge, or the same look with "Go Crew" markings? (proposed: Go Crew markings)
-2. What happens if the player reaches the end of a leg without enough tanks? (proposed: the road keeps going)
-3. After losing at the second or third stop, restart the whole level or that leg? (proposed: the whole level)
-4. Do the kids share progress, or each have their own? (proposed: a slot each)
-5. Read the basic words aloud when tapped? (proposed: yes)

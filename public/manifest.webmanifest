@@ -1,0 +1,9 @@
+{
+  "name": "Go Crew!",
+  "short_name": "Go Crew",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#9fd3f5",
+  "theme_color": "#c8201e"
+}
