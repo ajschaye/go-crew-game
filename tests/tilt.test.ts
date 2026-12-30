@@ -1,30 +1,87 @@
 import { describe, expect, it } from 'vitest';
-import { FEEL, rollFrom, steerFrom } from '../src/input/tilt.ts';
+import { downFrom, FEEL, leanOf, pictureAngle, steerFrom, turned } from '../src/input/tilt.ts';
 
-describe('rollFrom', () => {
-  it('reads a flat device tipped to the right as positive', () => {
-    expect(rollFrom(0, 20, 0)).toBeCloseTo(20);
-    expect(rollFrom(0, -20, 0)).toBeCloseTo(-20);
+const RAD = Math.PI / 180;
+
+/**
+ * The beta and gamma a real sensor gives for a grip. `pitch` is how far the screen is raised from flat, `wheel` turns it
+ * clockwise like a steering wheel, `tip` drops its right side, and `angle` says which way the picture is turned.
+ */
+function grip({ pitch, wheel = 0, tip = 0, angle }: { pitch: number; wheel?: number; tip?: number; angle: number }) {
+  // Gravity as the player sees it: x right, y down the screen, z into the screen.
+  let x = 0, y = Math.sin(pitch * RAD), z = Math.cos(pitch * RAD);
+  [x, z] = [x * Math.cos(tip * RAD) + z * Math.sin(tip * RAD), z * Math.cos(tip * RAD) - x * Math.sin(tip * RAD)];
+  [x, y] = [x * Math.cos(wheel * RAD) + y * Math.sin(wheel * RAD), y * Math.cos(wheel * RAD) - x * Math.sin(wheel * RAD)];
+  const device = turned({ x, y }, -angle);
+  // Undo x = cos(beta) sin(gamma), y = sin(beta), z = cos(beta) cos(gamma), with gamma kept within 90 as browsers do.
+  let beta = Math.asin(Math.max(-1, Math.min(1, device.y))) / RAD;
+  let gamma = Math.atan2(device.x, z) / RAD;
+  if (Math.abs(gamma) > 90) {
+    gamma -= Math.sign(gamma) * 180;
+    beta = (beta >= 0 ? 180 : -180) - beta;
+  }
+  return downFrom(beta, gamma);
+}
+
+const ANGLES = [0, 90, 180, 270];
+const PITCHES = [25, 45, 60, 80, 90, 100];
+
+/** The lean a player gets after holding the device straight at the same pitch. */
+function lean(move: { wheel?: number; tip?: number }, pitch: number, angle: number) {
+  const straight = grip({ pitch, angle });
+  const used = pictureAngle(straight) ?? angle;
+  return leanOf(turned(grip({ pitch, angle, ...move }), used)) - leanOf(turned(straight, used));
+}
+
+describe('a steering wheel turn', () => {
+  it.each(ANGLES)('goes the right way at every pitch, with the picture at %i degrees', (angle) => {
+    for (const pitch of PITCHES) {
+      expect(lean({ wheel: 30 }, pitch, angle)).toBeGreaterThan(15);
+      expect(lean({ wheel: -30 }, pitch, angle)).toBeLessThan(-15);
+    }
   });
 
-  it('is level when the device is only leaned back', () => {
-    for (const beta of [0, 30, 60, 90]) expect(rollFrom(beta, 0, 0)).toBeCloseTo(0);
-    for (const gamma of [-80, -45, -10]) expect(rollFrom(0, gamma, 90)).toBeCloseTo(0);
-    for (const gamma of [80, 45, 10]) expect(rollFrom(0, gamma, 270)).toBeCloseTo(0);
+  it('is about the same number of degrees as the hands turned, once the device is raised', () => {
+    for (const pitch of [45, 60, 80, 90, 100]) expect(Math.abs(lean({ wheel: 25 }, pitch, 90) - 25)).toBeLessThan(5);
   });
 
-  it('steers the same way in both landscape directions', () => {
-    // Angle 90 puts the top of the device on the left, so its bottom edge going down is a tilt to the right.
-    expect(rollFrom(20, 0, 90)).toBeCloseTo(20);
-    expect(rollFrom(-20, 0, 270)).toBeCloseTo(20);
+  it('never goes back on itself as the turn gets harder', () => {
+    for (const angle of ANGLES) for (const pitch of PITCHES) {
+      let last = 0;
+      for (let wheel = 2; wheel <= 80; wheel += 2) {
+        const now = lean({ wheel }, pitch, angle);
+        expect(now).toBeGreaterThan(last);
+        last = now;
+      }
+    }
   });
 
-  it('does not jump when gamma flips sign near upright', () => {
-    // Around upright landscape the browser switches between these two descriptions of nearly the same position.
-    const before = rollFrom(10, -89.9, 90);
-    const after = rollFrom(170, 89.9, 90);
-    expect(Math.abs(before - after)).toBeLessThan(0.5);
+  it('finds which way the picture is turned from gravity alone, unless the device is flat', () => {
+    for (const angle of ANGLES) {
+      for (const pitch of PITCHES) for (const wheel of [-30, 0, 30]) expect(pictureAngle(grip({ pitch, wheel, angle }))).toBe(angle);
+      expect(pictureAngle(grip({ pitch: 5, angle }))).toBeNull();
+    }
   });
+});
+
+it('tipping one side down steers too, even held flat', () => {
+  for (const angle of ANGLES) for (const pitch of [0, 25, 45]) {
+    expect(lean({ tip: 20 }, pitch, angle)).toBeGreaterThan(12);
+    expect(lean({ tip: -20 }, pitch, angle)).toBeLessThan(-12);
+  }
+});
+
+it('pushing or pulling the top edge while playing does not steer', () => {
+  for (const angle of ANGLES) for (const from of PITCHES) {
+    const used = pictureAngle(grip({ pitch: from, angle }))!;
+    for (const pitch of [0, 30, 60, 90, 110]) expect(leanOf(turned(grip({ pitch, angle }), used))).toBeCloseTo(0);
+  }
+});
+
+it('leaning the device back or forward does not steer', () => {
+  for (const angle of ANGLES) for (const pitch of [0, 30, 60, 90, 110]) {
+    expect(leanOf(turned(grip({ pitch, angle }), angle))).toBeCloseTo(0);
+  }
 });
 
 describe('steerFrom', () => {
@@ -34,13 +91,17 @@ describe('steerFrom', () => {
     expect(steerFrom(-80, 0, 'medium')).toBe(-1);
   });
 
-  it('measures from the centre', () => {
-    expect(steerFrom(12, 12, 'medium')).toBe(0);
-    expect(steerFrom(2, 12, 'medium')).toBeLessThan(0);
-  });
-
   it('turns more for the same tilt when set to quick', () => {
     expect(steerFrom(10, 0, 'quick')).toBeGreaterThan(steerFrom(10, 0, 'medium'));
     expect(steerFrom(10, 0, 'medium')).toBeGreaterThan(steerFrom(10, 0, 'gentle'));
   });
+});
+
+it('reads the iPhone Duo inner screen correctly, from readings taken on a real one', () => {
+  // Both were taken while the player only rocked the screen forward and back, with the browser reporting 270 degrees.
+  for (const [beta, gamma] of [[59, 8], [18, 3]] as const) {
+    const down = downFrom(beta, gamma);
+    expect(pictureAngle(down)).toBe(0);
+    expect(Math.abs(leanOf(turned(down, 0)))).toBeLessThan(10);
+  }
 });

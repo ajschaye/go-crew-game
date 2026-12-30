@@ -71,6 +71,9 @@ Every course is checked by a test that proves there is always a gap wide enough 
 - iOS asks for permission before a page can read tilt. It needs HTTPS and a tap, so the Go button asks for it.
 - A web page cannot lock screen rotation on iOS. Tilting could flip the screen, so a parent screen will explain how to
   turn on rotation lock.
+- On the iPhone Duo's inner screen, the browser's screen angle is a quarter turn away from the tilt sensor's. The game
+  works out which edge is the bottom from gravity instead.
+- Tilt sets a place across the road, so a level device brings the vehicle back to the middle.
 - The game sets "straight ahead" from how the device is held at the start of each level. A tilt sensitivity setting
   is included.
 - If tilt is refused or missing, holding the left or right side of the screen steers instead.

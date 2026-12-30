@@ -5,8 +5,12 @@ export const TRUCK_HALF = 1;
 export const CONE_HALF = 0.4;
 const SPEED = 18;
 const SIDE_SPEED = 11;
+/** Tilt can call for a longer move at once than a push does, so it may go faster. */
+const PLACE_SPEED = 17;
+/** How hard the truck heads for the place that tilt asks for. */
+const PLACE_PULL = 7;
 /** How fast the truck's sideways speed catches up with the steering. Higher is snappier. */
-const RESPONSE = 9;
+const RESPONSE = 16;
 const CONE_GAP = 26;
 const CONE_COUNT = 6;
 const EDGE = ROAD_HALF - TRUCK_HALF;
@@ -22,9 +26,18 @@ export const newDrive = (): Drive => ({
   x: 0, sideSpeed: 0, distance: 0, hits: 0, cones: Array.from({ length: CONE_COUNT }, (_, n) => coneAt(n)), next: CONE_COUNT,
 });
 
-/** Moves the drive on by `dt` seconds, with steering from -1 to 1. */
-export function step(d: Drive, steer: number, dt: number): void {
-  d.sideSpeed += (steer * SIDE_SPEED - d.sideSpeed) * (1 - Math.exp(-RESPONSE * dt));
+/**
+ * Steering from -1 (left) to 1 (right). Tilt sets a `place` across the road, so a level device always brings the truck
+ * back to the middle. Touch and keys `push` it sideways for as long as they are held.
+ */
+export type Steer = { by: 'place' | 'push'; amount: number };
+
+/** Moves the drive on by `dt` seconds. */
+export function step(d: Drive, steer: Steer, dt: number): void {
+  const wanted = steer.by === 'push'
+    ? steer.amount * SIDE_SPEED
+    : Math.max(-PLACE_SPEED, Math.min(PLACE_SPEED, (steer.amount * EDGE - d.x) * PLACE_PULL));
+  d.sideSpeed += (wanted - d.sideSpeed) * (1 - Math.exp(-RESPONSE * dt));
   d.x += d.sideSpeed * dt;
   if (Math.abs(d.x) > EDGE) {
     d.x = Math.sign(d.x) * EDGE;

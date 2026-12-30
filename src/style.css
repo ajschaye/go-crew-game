@@ -35,3 +35,8 @@ fieldset { border: 0; padding: 0; margin: 16px 0 0; }
 fieldset label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; }
 input { width: 22px; height: 22px; accent-color: #c8201e; }
 .tip { font-size: 14px; font-weight: 400; }
+#gauge {
+  position: fixed; left: 50%; translate: -50%; bottom: max(18px, env(safe-area-inset-bottom));
+  width: 180px; height: 12px; border-radius: 6px; background: #ffffffa6; pointer-events: none;
+}
+#dot { position: absolute; top: -5px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: #c8201e; }

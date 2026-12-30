@@ -1,35 +1,61 @@
 import { describe, expect, it } from 'vitest';
-import { newDrive, ROAD_HALF, step, TRUCK_HALF } from '../src/drive.ts';
+import { type Drive, newDrive, ROAD_HALF, type Steer, step, TRUCK_HALF } from '../src/drive.ts';
 
-const run = (seconds: number, steer: (x: number) => number, dt = 1 / 60) => {
-  const d = newDrive();
-  for (let t = 0; t < seconds; t += dt) step(d, steer(d.x), dt);
+const EDGE = ROAD_HALF - TRUCK_HALF;
+const place = (amount: number): Steer => ({ by: 'place', amount });
+const push = (amount: number): Steer => ({ by: 'push', amount });
+const run = (seconds: number, steer: Steer, d: Drive = newDrive(), dt = 1 / 60) => {
+  for (let t = 0; t < seconds; t += dt) step(d, steer, dt);
   return d;
 };
 
-describe('step', () => {
-  it('goes forward by itself and stays straight', () => {
-    const d = run(1, () => 0);
-    expect(d.distance).toBeGreaterThan(15);
-    expect(d.x).toBe(0);
+describe('tilt', () => {
+  it('crosses the whole road quickly, both ways, as often as asked', () => {
+    const d = newDrive();
+    for (let n = 0; n < 5; n++) {
+      expect(run(1.2, place(1), d).x).toBeGreaterThan(EDGE * 0.95);
+      expect(run(1.2, place(-1), d).x).toBeLessThan(-EDGE * 0.95);
+    }
   });
 
-  it('stays on the road', () => {
-    expect(run(5, () => 1).x).toBe(ROAD_HALF - TRUCK_HALF);
-    expect(run(5, () => -1).x).toBe(TRUCK_HALF - ROAD_HALF);
+  it('comes back to the middle when level', () => {
+    expect(Math.abs(run(1.2, place(0), run(1.5, place(1))).x)).toBeLessThan(0.2);
   });
 
+  it('settles where it is asked without swinging far past', () => {
+    const d = newDrive();
+    let most = 0;
+    for (let n = 0; n < 120; n++) {
+      step(d, place(0.5), 1 / 60);
+      most = Math.max(most, d.x);
+    }
+    expect(d.x).toBeCloseTo(EDGE / 2, 1);
+    expect(most).toBeLessThan(EDGE / 2 + 0.3);
+  });
+
+  it('ends up in nearly the same place at 60, 30 and 20 frames a second', () => {
+    const at = (dt: number) => run(0.4, place(0.5), newDrive(), dt).x;
+    expect(Math.abs(at(1 / 60) - at(1 / 30))).toBeLessThan(0.3);
+    expect(Math.abs(at(1 / 60) - at(1 / 20))).toBeLessThan(0.5);
+  });
+});
+
+describe('a push', () => {
+  it('moves until the edge of the road and stays put when let go', () => {
+    const d = run(3, push(1));
+    expect(d.x).toBe(EDGE);
+    expect(run(1, push(0), d).x).toBeCloseTo(EDGE, 0);
+  });
+});
+
+describe('the road', () => {
   it('counts each cone once', () => {
     // Driving straight meets only the middle cone, which is the third, 104 units along.
-    expect(run(6.5, () => 0).hits).toBe(1);
-  });
-
-  it('ends up in nearly the same place at 60 and 30 frames a second', () => {
-    expect(Math.abs(run(0.4, () => 0.5, 1 / 60).x - run(0.4, () => 0.5, 1 / 30).x)).toBeLessThan(0.3);
+    expect(run(6.5, place(0)).hits).toBe(1);
   });
 
   it('keeps putting cones ahead', () => {
-    const d = run(60, () => 0);
+    const d = run(60, place(0));
     expect(d.cones.every((c) => c.z > d.distance - 13)).toBe(true);
     expect(d.cones.at(-1)!.z).toBeGreaterThan(d.distance + 80);
   });

@@ -1,4 +1,5 @@
-import { type Feel, rollFrom, steerFrom } from './tilt.ts';
+import type { Steer } from '../drive.ts';
+import { type Down, downFrom, type Feel, leanOf, pictureAngle, steerFrom, turned } from './tilt.ts';
 
 /** iOS adds this to the event class. Other browsers do not have it. */
 type AsksFirst = { requestPermission?: () => Promise<'granted' | 'denied'> };
@@ -9,21 +10,31 @@ export type Mode = 'tilt' | 'touch';
 
 /** Reads steering from tilt, or from holding a side of the screen when tilt is not available. */
 export class Steering {
+  /** Becomes `tilt` at the first sensor reading, however late that comes. */
   mode: Mode = 'touch';
-  feel: Feel = 'medium';
+  feel: Feel = 'quick';
   beta = 0;
   gamma = 0;
-  roll = 0;
+  /** The way the picture was turned when the player last held it straight. */
+  angle = 0;
+  /** How far the browser's screen angle is from the sensor's. Null until the device has been held up once. */
+  private correction: number | null = null;
+  private down: Down = { x: 0, y: 0 };
   private centre = 0;
   private listening = false;
-  private seen = false;
+  private samples: Down[] | null = null;
   private held = new Map<number, number>();
   private keys = new Set<string>();
 
   constructor(surface: HTMLElement) {
     const hold = (e: PointerEvent) => this.held.set(e.pointerId, e.clientX < innerWidth / 2 ? -1 : 1);
     const release = (e: PointerEvent) => this.held.delete(e.pointerId);
-    surface.addEventListener('pointerdown', hold);
+    surface.addEventListener('pointerdown', (e) => {
+      // A primary touch is the first finger down, so any finger still listed was lifted without telling the page.
+      if (e.isPrimary) this.held.clear();
+      this.held.delete(e.pointerId);
+      hold(e);
+    });
     surface.addEventListener('pointermove', (e) => this.held.has(e.pointerId) && hold(e));
     addEventListener('pointerup', release);
     addEventListener('pointercancel', release);
@@ -33,20 +44,26 @@ export class Steering {
   }
 
   /** Call this straight from a tap: iOS refuses to ask for permission at any other time. */
-  async start(): Promise<Mode> {
-    if (this.mode === 'tilt') return this.mode;
-    if (!(await this.allowed())) return this.mode;
+  async start(): Promise<void> {
+    if (this.tilting() || !(await this.allowed())) return;
     if (!this.listening) {
       addEventListener('deviceorientation', this.read);
       this.listening = true;
     }
-    if (await this.firstReading()) this.mode = 'tilt';
-    return this.mode;
+    const end = performance.now() + SENSOR_WAIT_MS;
+    while (!this.tilting() && performance.now() < end) await sleep(50);
   }
 
-  /** Makes the way the device is held now mean straight ahead. */
-  recentre(): void {
-    this.centre = this.roll;
+  /**
+   * Watches how the device is held for a moment and makes that mean straight ahead. Gives false when the device is too
+   * flat to tell which way round it is.
+   */
+  async centreOver(ms: number): Promise<boolean> {
+    this.samples = [];
+    await sleep(ms);
+    const seen = this.samples.length ? this.samples : [this.down];
+    this.samples = null;
+    return this.setStraight(seen);
   }
 
   releaseAll(): void {
@@ -54,12 +71,32 @@ export class Steering {
     this.keys.clear();
   }
 
-  /** From -1 (full left) to 1 (full right). */
-  get value(): number {
+  get lean(): number {
+    return leanOf(turned(this.down, this.angle)) - this.centre;
+  }
+
+  get value(): Steer {
     const key = Number(this.keys.has('ArrowRight')) - Number(this.keys.has('ArrowLeft'));
-    if (key) return key;
-    if (this.mode === 'tilt') return steerFrom(this.roll, this.centre, this.feel);
-    return [...this.held.values()].at(-1) ?? 0;
+    if (key) return { by: 'push', amount: key };
+    if (this.mode === 'tilt') return { by: 'place', amount: steerFrom(this.lean, 0, this.feel) };
+    return { by: 'push', amount: [...this.held.values()].at(-1) ?? 0 };
+  }
+
+  /** A method, because the mode can change while `start` is waiting. */
+  private tilting(): boolean {
+    return this.mode === 'tilt';
+  }
+
+  private setStraight(seen: Down[]): boolean {
+    const mean = {
+      x: seen.reduce((sum, d) => sum + d.x, 0) / seen.length,
+      y: seen.reduce((sum, d) => sum + d.y, 0) / seen.length,
+    };
+    const measured = pictureAngle(mean);
+    if (measured !== null) this.correction = measured - screenAngle();
+    this.angle = (screenAngle() + (this.correction ?? 0) + 360) % 360;
+    this.centre = leanOf(turned(mean, this.angle));
+    return this.correction !== null;
   }
 
   private async allowed(): Promise<boolean> {
@@ -78,15 +115,14 @@ export class Steering {
     if (e.beta === null || e.gamma === null) return;
     this.beta = e.beta;
     this.gamma = e.gamma;
-    this.roll = rollFrom(e.beta, e.gamma, screenAngle());
-    this.seen = true;
+    this.down = downFrom(e.beta, e.gamma);
+    this.samples?.push(this.down);
+    if (this.mode === 'tilt') return;
+    this.mode = 'tilt';
+    this.setStraight([this.down]);
   };
-
-  private async firstReading(): Promise<boolean> {
-    const end = performance.now() + SENSOR_WAIT_MS;
-    while (!this.seen && performance.now() < end) await new Promise((done) => setTimeout(done, 50));
-    return this.seen;
-  }
 }
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export const screenAngle = (): number => screen.orientation?.angle ?? 0;

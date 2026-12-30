@@ -11,36 +11,88 @@ const permission = (page: Page, answer: 'granted' | 'denied') =>
     });
   }, answer);
 
-/** Sends one tilt to the right in degrees, whatever way the test browser says its screen is turned. */
-const tilt = (page: Page, degrees: number) =>
-  page.evaluate((d) => {
-    const angle = screen.orientation.angle;
-    const at = { 0: [0, d], 90: [d, 0], 180: [0, -d], 270: [-d, 0] }[angle]!;
-    dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: at[0]!, gamma: at[1]! }));
-  }, degrees);
+/**
+ * Plays a sensor that sends 60 readings a second for an iPad held sideways, `pitch` degrees up from flat. This browser says
+ * its screen is not turned, which is wrong for that grip, so the game has to work out the bottom edge by itself.
+ */
+const sensor = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { wheel: number; pitch: number };
+    w.wheel = 0;
+    w.pitch = 50;
+    const rad = Math.PI / 180;
+    setInterval(() => {
+      const shake = (Math.random() - 0.5) * 1.5;
+      const inPlane = Math.sin(w.pitch * rad);
+      const right = inPlane * Math.sin((w.wheel + shake) * rad);
+      const down = inPlane * Math.cos((w.wheel + shake) * rad);
+      // The top of the iPad is on the player's left, so its own right edge is up and its own bottom edge is right.
+      const beta = Math.asin(right) / rad;
+      const gamma = Math.atan2(-down, Math.cos(w.pitch * rad)) / rad;
+      dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta, gamma }));
+    }, 16);
+  });
 
+const wheel = (page: Page, degrees: number) =>
+  page.evaluate((d) => { (window as unknown as { wheel: number }).wheel = d; }, degrees);
+const pitch = (page: Page, degrees: number) =>
+  page.evaluate((d) => { (window as unknown as { pitch: number }).pitch = d; }, degrees);
 const truckX = async (page: Page) => Number(await page.locator('#view').getAttribute('data-x'));
+const near = (page: Page, x: number) => expect.poll(async () => Math.abs((await truckX(page)) - x)).toBeLessThan(0.7);
 
-/** Taps GO while the sensor is already sending, as on a real device. */
-async function start(page: Page, held: number) {
+test('turning left and right again and again always moves the truck, and level brings it back', async ({ page }) => {
+  await permission(page, 'granted');
+  await page.goto('/');
+  await sensor(page);
+  await wheel(page, 6);
+  await page.locator('#go').tap();
+  await expect(page.locator('#notice')).toHaveText('GO!');
+  await near(page, 0);
+  for (let n = 0; n < 3; n++) {
+    await wheel(page, 45);
+    await near(page, 5);
+    await wheel(page, -40);
+    await near(page, -5);
+  }
+  await wheel(page, 6);
+  await near(page, 0);
+});
+
+test('rocking the screen forward and back does not steer', async ({ page }) => {
+  await permission(page, 'granted');
+  await page.goto('/');
+  await sensor(page);
+  await page.locator('#go').tap();
+  await expect(page.locator('#notice')).toHaveText('GO!');
+  for (const degrees of [20, 80, 35]) {
+    await pitch(page, degrees);
+    await page.waitForTimeout(600);
+    expect(Math.abs(await truckX(page))).toBeLessThan(0.7);
+  }
+});
+
+test('a flat device is asked to be lifted before the drive starts', async ({ page }) => {
+  await permission(page, 'granted');
+  await page.goto('/');
+  await sensor(page);
+  await pitch(page, 4);
+  await page.locator('#go').tap();
+  await expect(page.locator('#notice')).toContainText('Lift the screen');
+  await pitch(page, 50);
+  await expect(page.locator('#notice')).toHaveText('GO!');
+  await wheel(page, 40);
+  await near(page, 5);
+});
+
+test('tilt takes over when the sensor starts late', async ({ page }) => {
+  await permission(page, 'granted');
   await page.goto('/');
   await page.locator('#go').tap();
-  await expect(async () => {
-    await tilt(page, held);
-    await expect(page.locator('#menu')).toBeHidden({ timeout: 100 });
-  }).toPass();
-}
-
-test('tilting steers, starting from how the device is held', async ({ page }) => {
-  await permission(page, 'granted');
-  await start(page, 8);
+  await expect(page.locator('#notice')).toContainText('No tilt here');
+  await sensor(page);
   await expect(page.locator('#notice')).toBeHidden();
-  await page.waitForTimeout(400);
-  expect(await truckX(page)).toBe(0);
-  await tilt(page, 30);
-  await expect.poll(() => truckX(page)).toBeGreaterThan(2);
-  await tilt(page, -30);
-  await expect.poll(() => truckX(page)).toBeLessThan(-2);
+  await wheel(page, 40);
+  await near(page, 5);
 });
 
 test('holding a side steers when tilt is refused', async ({ page }) => {
@@ -51,21 +103,38 @@ test('holding a side steers when tilt is refused', async ({ page }) => {
   const { width, height } = page.viewportSize()!;
   await page.mouse.move(width * 0.9, height / 2);
   await page.mouse.down();
-  await expect.poll(() => truckX(page)).toBeGreaterThan(2);
+  await near(page, 5);
   await page.mouse.move(width * 0.1, height / 2);
-  await expect.poll(() => truckX(page)).toBeLessThan(-2);
+  await near(page, -5);
   await page.mouse.up();
+});
+
+test('a finger the browser forgot does not hold the truck to one side', async ({ page }) => {
+  await permission(page, 'denied');
+  await page.goto('/');
+  await page.locator('#go').tap();
+  await expect(page.locator('#notice')).toBeVisible();
+  const send = (type: string, id: number, side: number) =>
+    page.locator('#view').dispatchEvent(type, { pointerId: id, isPrimary: true, clientX: side * page.viewportSize()!.width, bubbles: true });
+  await send('pointerdown', 11, 0.9);
+  await near(page, 5);
+  await send('pointerdown', 12, 0.1);
+  await near(page, -5);
+  await send('pointerup', 12, 0.1);
+  await page.waitForTimeout(700);
+  await near(page, -5);
 });
 
 test('turning or folding the screen pauses, and GO sets straight ahead again', async ({ page }) => {
   await permission(page, 'granted');
-  await start(page, 0);
+  await page.goto('/');
+  await sensor(page);
+  await page.locator('#go').tap();
+  await expect(page.locator('#notice')).toHaveText('GO!');
   await page.setViewportSize({ width: 700, height: 1000 });
   await expect(page.locator('#menu')).toBeVisible();
-  await tilt(page, 15);
-  const before = await truckX(page);
+  await wheel(page, 15);
   await page.locator('#go').tap();
-  await expect(page.locator('#menu')).toBeHidden();
-  await page.waitForTimeout(400);
-  expect(await truckX(page)).toBe(before);
+  await expect(page.locator('#notice')).toHaveText('GO!');
+  await near(page, 0);
 });
