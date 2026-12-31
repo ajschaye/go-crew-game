@@ -40,18 +40,24 @@ export class RescueCamera {
       const midX = (job.x + step.at.x) / 2;
       const midZ = (job.z + step.at.z) / 2;
       const aperture = Math.tan((23 * Math.PI) / 180) * aspect * 0.8;
-      const range = Math.max(10, (halfWidth + 1.1) / aperture + halfDepth + 1, 6 + 3.3 * halfDepth);
+      const range = Math.max(airport ? 15 : 10, (halfWidth + 1.1) / aperture + halfDepth + 1, 6 + 3.3 * halfDepth);
       const overview = wide && aspect >= 1;
       const center = airport ? -7 : -2.8;
       const depth = airport ? 4.9 : 0.45;
       // Lift and dolly back without changing the lens. Lock the overview on
       // the scene, tracking only when someone wanders beyond its edges.
-      const distance = overview ? Math.max(16, (airport ? 8 : 10) / aperture + 2, range * 1.15) : wide ? range * 1.34 : range;
+      const distance = overview
+        ? Math.max(airport ? 20 : 16, (airport ? 8 : 10) / aperture + 2, range * 1.15)
+        : wide
+          ? range * 1.34
+          : range;
       const margin = Math.max(0, (distance - halfDepth - 1) * aperture - halfWidth - 1);
       const x = overview ? Math.max(midX - margin, Math.min(midX + margin, center)) : midX;
       const z = overview ? Math.max(midZ - 1.25, Math.min(midZ + 1.25, depth)) : midZ;
-      const rise = wide ? 0.62 : 0.46;
-      look.set(x, Math.min(2.2, distance * (aspect > 1.85 ? 0.064 : 0.1)), z);
+      // On the apron the aircraft doorway is four metres above the ring
+      // and six metres behind it. A shallower angle keeps both in reach.
+      const rise = airport ? (wide ? 0.45 : 0.31) : wide ? 0.62 : 0.46;
+      look.set(x, Math.min(2.2, distance * (!airport && aspect > 1.85 ? 0.064 : 0.1)), z);
       eye.set(x, look.y + distance * rise, z + distance * Math.sqrt(1 - rise * rise));
     } else if (job.mode === 'done' && job.kind === 'fire') {
       eye.set(2.8, 3.3, 6.8 * back);

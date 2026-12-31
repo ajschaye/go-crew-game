@@ -39,6 +39,11 @@ for (const [width, height] of [
           );
           camera.updateMatrixWorld();
           const project = (x: number, z: number) => new Vector3(x, 0.16, z).project(camera);
+          if (step.id === 'off' || step.id === 'close') {
+            const door = new Vector3(-7.82, 3.92, -1.35).project(camera);
+            expect(((1 - door.y) * height) / 2, 'aircraft door below HUD').toBeGreaterThan(70);
+            expect(Math.abs(door.x)).toBeLessThan(0.91);
+          }
           const hero = project(job.x, job.z);
           expect(Math.abs(hero.x)).toBeLessThan(0.94);
           for (let i = 0; i < 16; i++) {
