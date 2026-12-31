@@ -16,7 +16,7 @@ The family’s numbered plan and 12 extras are indexed in [the item review](WISH
 
 ## Finding the next circle
 
-Open **Crew Base → Practice → Hose**. The arrow follows the current ring and stays clear of the action row. Tap the magnifying glass in the upper left, pause and resume, and use the arrow to reach the truck. After picking up the hose the arrow changes sides. Try **Practice → Bags** on a narrow screen and walk away from the aircraft. The arrow will point back from the screen edge. The positioning rules are in `tests/wayfinder.test.ts`. The landscape and portrait touch scenarios are in `e2e/upgrade.spec.ts`.
+Open **Crew Base → Practice → Cutters**. Walk to the truck and take the tool. The arrow should point right from your firefighter, with dots leading to the car. In both camera views the entire circle should be visible above the action button. Tap the arrow, open the door twice, then help the passenger. Check that the arrow now points left toward the truck and tap it to return. Check that changing zoom does not cancel the walk. Repeat **Practice → Bags** in portrait. The route rules are in `tests/wayfinder.test.ts` and touch scenarios are in `e2e/navigation.spec.ts` and `e2e/upgrade.spec.ts`.
 
 ## Repeated trips
 

@@ -77,7 +77,7 @@ export class Arrival {
   pointToCircle(guide: Wayfinder) {
     if (!this.active || this.extra.waiting(this.job)) return guide.hide();
     this.camera.updateMatrixWorld();
-    guide.update(this.job, this.camera);
+    guide.update(this.job, this.camera, this.crew.position);
   }
   /** Set while the child is in control. */
   active = false;
@@ -332,8 +332,6 @@ export class Arrival {
   }
   frame(renderer: WebGLRenderer, seconds: number, dt: number, aspect: number): void {
     this.advance(seconds, dt);
-    const zoom = this.wide ? 0.74 : 1;
-    this.camera.zoom += (zoom - this.camera.zoom) * (calm() ? 1 : 1 - Math.exp(-dt * 12));
     this.framing.update(
       dt,
       aspect,
@@ -345,6 +343,7 @@ export class Arrival {
       this.truck,
       this.balcony,
       this.bucketView,
+      this.wide,
     );
     useSky(renderer, this.scene, this.weather);
     renderer.render(this.scene, this.camera);

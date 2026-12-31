@@ -22,13 +22,38 @@ export class RescueCamera {
     truck: Object3D | null,
     balcony: Vector3 | null,
     bucketView: boolean,
+    wide: boolean,
   ) {
     const eye = this.targetEye,
       look = this.targetLook;
     // A tall, narrow screen sees less to the sides, so it stands further back.
     const back = aspect < 1.15 ? Math.max(1.45, 0.87 / aspect) : 1;
     const bonus = extra.waiting(job) ? current(job)?.id : null;
-    if (job.mode === 'done' && job.kind === 'fire') {
+    const step = current(job);
+    const walking = step && !bonus && !aboard && (job.mode === 'walk' || job.mode === 'act');
+    if (walking) {
+      // Keep the feet and destination on either side of the optical axis.
+      // Fit the full ring (including the nearer rim) inside the central 80%.
+      const airport = job.kind === 'airport';
+      const halfWidth = Math.abs(job.x - step.at.x) / 2;
+      const halfDepth = Math.abs(job.z - step.at.z) / 2;
+      const midX = (job.x + step.at.x) / 2;
+      const midZ = (job.z + step.at.z) / 2;
+      const aperture = Math.tan((23 * Math.PI) / 180) * aspect * 0.8;
+      const range = Math.max(10, (halfWidth + 1.1) / aperture + halfDepth + 1, 6 + 3.3 * halfDepth);
+      const overview = wide && aspect >= 1;
+      const center = airport ? -7 : -2.8;
+      const depth = airport ? 4.9 : 0.45;
+      // Lift and dolly back without changing the lens. Lock the overview on
+      // the scene, tracking only when someone wanders beyond its edges.
+      const distance = overview ? Math.max(16, (airport ? 8 : 10) / aperture + 2, range * 1.15) : wide ? range * 1.34 : range;
+      const margin = Math.max(0, (distance - halfDepth - 1) * aperture - halfWidth - 1);
+      const x = overview ? Math.max(midX - margin, Math.min(midX + margin, center)) : midX;
+      const z = overview ? Math.max(midZ - 1.25, Math.min(midZ + 1.25, depth)) : midZ;
+      const rise = wide ? 0.62 : 0.46;
+      look.set(x, Math.min(2.2, distance * (aspect > 1.85 ? 0.064 : 0.1)), z);
+      eye.set(x, look.y + distance * rise, z + distance * Math.sqrt(1 - rise * rise));
+    } else if (job.mode === 'done' && job.kind === 'fire') {
       eye.set(2.8, 3.3, 6.8 * back);
       look.set(3.65, 1.55, -5);
     } else if (job.mode === 'done' && job.kind === 'crash') {
@@ -76,7 +101,8 @@ export class RescueCamera {
       eye.y += 0.33 * pan;
       eye.z -= 0.83 * pan;
     }
-    const ease = this.settled ? 1 - Math.exp(-dt * 3.2) : 1;
+    if (wide && !walking && !(aboard && bucketView)) eye.sub(look).multiplyScalar(1.32).add(look);
+    const ease = this.settled && !calm() ? 1 - Math.exp(-dt * (walking ? 5.8 : 3.2)) : 1;
     this.settled = true;
     this.eye.lerp(eye, ease);
     this.look.lerp(look, ease);

@@ -391,11 +391,14 @@ function crosses(b: Box, from: Spot, to: Spot): boolean {
 }
 
 /** The first point on the shortest way round whatever stands between. */
-function heading(job: Job, to: Spot): Spot {
+export function heading(job: Job, to: Spot, route?: Spot[]): Spot {
   const from = { x: job.x, z: job.z };
   const boxes = job.blocks.map((b) => grow(b, BODY - 0.01));
   const clear = (a: Spot, b: Spot) => !boxes.some((box) => crosses(box, a, b));
-  if (clear(from, to)) return to;
+  if (clear(from, to)) {
+    route?.push(to);
+    return to;
+  }
   const corners = job.blocks
     .map((b) => grow(b, BODY + 0.05))
     .flatMap((b) => [
@@ -415,11 +418,15 @@ function heading(job: Job, to: Spot): Spot {
   const far = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z);
   // Shortest path over the corners, worked back from the goal.
   const cost = corners.map((c) => (clear(c, to) ? far(c, to) : Infinity));
+  const next = route ? corners.map(() => to) : null;
   for (let round = 0; round < corners.length; round++) {
     corners.forEach((a, i) =>
       corners.forEach((b, j) => {
         const through = cost[j]! + far(a, b);
-        if (through < cost[i]! - 1e-6 && clear(a, b)) cost[i] = through;
+        if (through < cost[i]! - 1e-6 && clear(a, b)) {
+          cost[i] = through;
+          if (next) next[i] = b;
+        }
       }),
     );
   }
@@ -429,6 +436,10 @@ function heading(job: Job, to: Spot): Spot {
     const total = far(from, c) + cost[i]!;
     if (far(from, c) > 0.02 && total < least && clear(from, c)) [best, least] = [c, total];
   });
+  if (route && next) {
+    for (let p = best; p !== to; p = next[corners.indexOf(p)]!) route.push(p);
+    route.push(to);
+  }
   return best;
 }
 

@@ -43,6 +43,9 @@ body {
   padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
 }
+@supports (height: 100dvh) {
+  #view, #ui { height: 100dvh; bottom: auto; }
+}
 #ui > * {
   min-height: 0;
 }
@@ -384,14 +387,15 @@ header h1 .words {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: max(22px, calc(10px + env(safe-area-inset-bottom)));
   display: grid;
   place-items: center;
   pointer-events: none;
 }
 .act {
-  font-size: 32px;
-  min-height: 84px;
+  max-width: 94vw;
+  font-size: clamp(21px, 5.2vh, 32px);
+  min-height: clamp(56px, 12vh, 84px);
   border-radius: 26px;
   animation: ready 1.4s ease-out infinite;
 }
@@ -1290,6 +1294,20 @@ html[data-offline='ready'] .advanced:after {
   pointer-events: none;
   z-index: 3;
 }
+/* Full-screen coordinates match the camera, independent of the safe button inset. */
+.way-area svg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: #ffdc1f;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 18;
+  stroke-width: clamp(5px, 1vmin, 8px);
+  filter: drop-shadow(0 1px 1px #061830) drop-shadow(0 -1px 1px #061830);
+}
 button.way-arrow {
   touch-action: none;
   transition: none;
@@ -1301,7 +1319,7 @@ button.way-arrow {
   border: 0;
   background: none;
   box-shadow: none;
-  filter: drop-shadow(0 3px 3px #091d3799);
+  filter: drop-shadow(0 0 2px white) drop-shadow(0 3px 3px #091d37aa);
 }
 .way-arrow span, .way-arrow span::before, .way-arrow span::after {
   pointer-events:none;
@@ -1312,8 +1330,8 @@ button.way-arrow {
   clip-path: polygon(2% 29%, 46% 29%, 46% 4%, 100% 50%, 46% 96%, 46% 71%, 2% 71%);
   background: #0a2445;
 }
-.way-arrow span::before { inset: 6%; background: #fff; }
-.way-arrow span::after { inset: 12%; background: linear-gradient(#ffed69, #ffcc09 56%, #f59b10); }
+.way-arrow span::before { inset: 5%; background: #ffdb12; }
+.way-arrow span::after { inset: 9%; background: linear-gradient(#fff056, #ffda0b 56%, #ffb206); }
 .way-arrow:active span::after { background: #fff188; }
 .scene-info, button.scene-zoom { display:flex; align-items:center; gap:8px; }
 button.scene-zoom {

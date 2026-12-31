@@ -200,15 +200,15 @@ test('yellow circle arrow guides a walk and zoom stays through the stop', async 
   await expect(p.getByRole('button', { name: 'Zoom out' })).toBeVisible();
 });
 
-test('airport yellow circle stays reachable at the screen edge on a portrait phone', async ({ page: p }) => {
+test('airport yellow circle stays reachable from the far edge on a portrait phone', async ({ page: p }) => {
   await p.setViewportSize({ width: 390, height: 844 });
   await start(p);
   for (const n of ['Crew Base', 'Practice', 'Bags', 'Control Crew']) await tap(p, n);
   const arrow = p.getByRole('button', { name: 'Walk to the yellow circle' });
   await expect(arrow).toBeVisible();
-  // Start at the far end of the apron so the destination is outside the view.
+  // From the far end of the apron, follow the player and point left across the screen.
   await p.evaluate(() => Object.assign((window as unknown as { job: () => { x: number; z: number } }).job(), { x: 1, z: 6 }));
-  await expect.poll(() => arrow.evaluate((el) => el.getBoundingClientRect().left)).toBeLessThan(24);
+  await expect.poll(() => arrow.evaluate((el) => el.getBoundingClientRect().left)).toBeGreaterThan(180);
   await expect
     .poll(() => arrow.evaluate((el) => new DOMMatrix(getComputedStyle(el.firstElementChild!).transform).a < -0.98))
     .toBeTruthy();
