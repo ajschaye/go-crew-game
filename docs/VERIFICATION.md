@@ -36,6 +36,11 @@ Open **Crew Base → Practice → Hose**. The arrow follows the current ring and
 
 ## Repeated trips
 
+On the follow-up game build, 12 alternating sorties ran in a single Chromium tab in 4.41 minutes with at least 18 seconds of accelerated travel on each trip. No page errors or WebGL errors were logged. The peak texture count after warmup was 85 on the truck route and 46 in the airplane. The JavaScript heap after each return and explicit garbage collection was 11.41 MiB on the first return, 12.28 MiB on the tenth, 12.30 MiB on the eleventh and 12.29 MiB on the last. This short run cannot rule out a slow leak over hours. [Raw trip data](trips.csv)
+
+Real WebKit tests on Linux use simulated input. Its orientation event constructor throws, so the tilt test supplies an event with the same angle properties when needed. That fallback is confined to the test. The browser still runs the game’s permission request, sensor listener, calibration and steering. No test has run on physical Apple devices yet.
+
+
 On preview commit `18ba302`, one Chromium tab alternated six truck and six airplane free rides over 8.69 minutes. Each ran for at least 40 seconds, advancing the route by an extra four meters per animation frame. No page errors were observed. After returning to Crew Base and requesting garbage collection, the JavaScript heap was 11.28 MiB on the first cycle, peaked at 11.86 MiB and ended at 11.83 MiB. This was software rendering at reduced resolution and frequency. The test cannot rule out slower leaks, track native graphics memory or predict battery life.
 
 ## Where to try the additions

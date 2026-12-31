@@ -362,3 +362,56 @@ test('touch the shutter and spray the burning window in the wide view', async ({
     await p.mouse.up();
   }
 });
+
+for (const [lesson, mode] of [
+  ['Cutters', 'hard'],
+  ['Ladder', 'easy'],
+] as const) {
+  test(lesson + ' rescue uses real walking and both bandages', async ({ page: p }) => {
+    test.setTimeout(180000);
+    await start(p, mode);
+    await tap(p, 'Crew Base');
+    if (lesson === 'Cutters') {
+      await tap(p, 'Special calls');
+      await tap(p, 'Storm rescue');
+      await skipToStop(p);
+    } else {
+      await tap(p, 'Practice');
+      await tap(p, lesson);
+    }
+    for (const name of ['Control Firefighter', 'Walk here', 'Open the truck']) await tap(p, name);
+    if (lesson === 'Cutters') {
+      await tap(p, 'Move the tree');
+      await tap(p, 'Get the tool');
+      await tap(p, 'Check the cones');
+      await tap(p, 'Walk here');
+      for (let i = 0; i < 3; i++) await tap(p, 'Open the door');
+    } else {
+      await tap(p, 'Get the hose');
+      await tap(p, 'Walk here');
+      await tap(p, 'Spray the fire');
+      // Feed the nozzle a target until each flame goes out. Let the real fire timer run.
+      await p.waitForFunction(
+        () => {
+          type Flame = { x: number; y: number; life: number };
+          const job = (window as unknown as { job: () => { mode: string; fires: Flame[]; aim: { x: number; y: number } } }).job();
+          if (job.mode !== 'spray') return job.mode === 'walk' && !job.fires.some((f) => f.life > 0);
+          const fire = job.fires.find((f) => f.life > 0);
+          if (fire) job.aim = { x: fire.x, y: fire.y + 0.8 };
+          return false;
+        },
+        null,
+        { timeout: 45000 },
+      );
+      for (const name of ['Walk here', 'Get the air tank', 'Walk here', 'Get in the bucket', 'Bucket view', 'Fast forward'])
+        await tap(p, name);
+    }
+    await tap(p, 'Help them out');
+    if (lesson === 'Ladder') {
+      await tap(p, 'Bucket view');
+      await tap(p, 'Fast forward');
+    }
+    for (const name of ['Walk here', 'Sit here', 'First aid', 'First aid']) await tap(p, name);
+    await expect(p.getByRole('button', { name: 'You did it!' })).toBeVisible();
+  });
+}

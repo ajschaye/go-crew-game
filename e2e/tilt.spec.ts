@@ -22,6 +22,10 @@ const sensor = (page: Page) =>
     w.wheel = 0;
     w.pitch = 50;
     const rad = Math.PI / 180;
+    // Desktop WebKit exposes the sensor interface but throws "Illegal constructor".
+    // Keep the real permission, event dispatch, filtering and steering code under test.
+    let constructible = true;
+    try { new DeviceOrientationEvent('deviceorientation'); } catch { constructible = false; }
     setInterval(() => {
       const shake = (Math.random() - 0.5) * 1.5;
       const inPlane = Math.sin(w.pitch * rad);
@@ -30,7 +34,9 @@ const sensor = (page: Page) =>
       // The top of the iPad is on the player's left, so its own right edge is up and its own bottom edge is right.
       const beta = Math.asin(right) / rad;
       const gamma = Math.atan2(-down, Math.cos(w.pitch * rad)) / rad;
-      dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta, gamma }));
+      dispatchEvent(constructible
+        ? new DeviceOrientationEvent('deviceorientation', { beta, gamma })
+        : Object.assign(new Event('deviceorientation'), { beta, gamma }));
     }, 16);
   });
 
