@@ -13,7 +13,10 @@ const PLACE_SPEED = 17;
 const PLACE_PULL = 7;
 /** How fast the sideways speed catches up with the steering. Higher is snappier. */
 const RESPONSE = 16;
-const SPEED_UP = 11;
+const SPEED_UP = 8.5;
+/** A plane rolls out behind its tug first, so that the pushback can be seen. */
+const TAXI_SPEED_UP = 3.6;
+const TAXI_LENGTH = 14;
 const BRAKE = 8;
 /** Closer than this across the road is a hit. It is a little less than the drawn width, to be kind. */
 const HIT_WIDTH = 1.75;
@@ -95,7 +98,7 @@ export function step(d: Drive, steer: Steer, dt: number): Happened {
   // Only settle an intentional tilt near a target. Never pull a centred or opposing grip.
   if (!d.level.hard && steer.by === 'place' && Math.abs(steer.amount) > 0.27 && Number.isFinite(d.level.tanks)) {
     const target = d.traffic.tanks.find((t) => !t.got && t.at > d.distance && t.at < d.distance + 10);
-    if (target && Math.abs(steer.amount * EDGE - target.x) < 1.32)
+    if (target && Math.abs(steer.amount * EDGE - target.x) < 1.8)
       steer = { by: 'place', amount: 0.85 * steer.amount + (0.15 * target.x) / EDGE };
   }
   const wanted =
@@ -110,7 +113,7 @@ export function step(d: Drive, steer: Steer, dt: number): Happened {
   }
 
   d.time += dt;
-  d.speed = Math.min(d.level.speed, d.speed + SPEED_UP * dt);
+  d.speed = Math.min(d.level.speed, d.speed + (d.level.airborne && d.distance - d.legStart < TAXI_LENGTH ? TAXI_SPEED_UP : SPEED_UP) * dt);
   if (d.stopAt !== null) d.speed = Math.min(d.speed, Math.max(0.8, Math.sqrt(2 * BRAKE * Math.max(0, d.stopAt - d.distance))));
   d.distance += d.speed * dt;
 
@@ -130,7 +133,7 @@ export function step(d: Drive, steer: Steer, dt: number): Happened {
       if (
         tank.got ||
         Math.abs(tank.at - d.distance) > HALF_LENGTH ||
-        Math.abs(tank.x - d.x) > PICK_WIDTH + (d.level.hard ? -0.08 : 0.09)
+        Math.abs(tank.x - d.x) > PICK_WIDTH + (d.level.hard ? -0.08 : 0.35)
       )
         continue;
       tank.got = true;

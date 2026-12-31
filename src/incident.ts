@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Scene, Vector3, type Object3D } from 'three';
+import { CanvasTexture, Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Scene, Vector3, type Object3D } from 'three';
 import { HoseGeometry } from './hose.ts';
 import { bake } from './bake.ts';
 import { box, lettering, paint, VEHICLES } from './models.ts';
@@ -7,15 +7,25 @@ import { Smoke } from './effects.ts';
 import type { Fire, Job } from './job.ts';
 import { routes } from './crew.ts';
 
+function soot() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const fade = ctx.createRadialGradient(32, 58, 4, 32, 46, 34);
+  fade.addColorStop(0, '#0c0b0c');
+  fade.addColorStop(0.45, '#0c0b0cb0');
+  fade.addColorStop(1, '#0c0b0c00');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 64, 64);
+  return new CanvasTexture(canvas);
+}
 /** Flame feedback stays attached to each actual target. */
 export function dampWindow(scene: Scene, f: Fire, z: number) {
   const steam = new Smoke(4, 0.6, '#e6faff');
   steam.position.set(f.x, f.y + 0.48, z + 0.55);
-  const stain = new Mesh(
-    new PlaneGeometry(1.6, 2.46),
-    new MeshBasicMaterial({ transparent: true, opacity: 0, color: '#0a141a', depthWrite: false }),
-  );
-  stain.position.set(f.x, f.y + 0.88, z + 0.16);
+  // Soot on the wall over the window, darkest at the top of the opening.
+  const stain = new Mesh(new PlaneGeometry(2.5, 2.5), new MeshBasicMaterial({ map: soot(), transparent: true, opacity: 0, depthWrite: false }));
+  stain.position.set(f.x, f.y + 2.65, z + 0.3);
   const runoff = new Group();
   for (let i = 0; i < 6; i++) {
     const h = f.y + 0.7;
@@ -36,7 +46,7 @@ export function dampWindow(scene: Scene, f: Fire, z: number) {
     puddle.scale.x = 1.7 * (1 - f.life);
     previous = f.life;
     steam.update(time * 1.9, mist);
-    stain.material.opacity = (1 - f.life) * 0.56;
+    stain.material.opacity = 0.25 + (1 - f.life) * 0.6;
   };
 }
 
@@ -125,7 +135,8 @@ export function apron(scene: Scene, level: number) {
   return (t: number) => {
     const d = (t * 6) % 138;
     flying.position.set(d - 69, 3 + d * 0.14, -54);
-    fuel.position.set(44 - ((t * 2.7) % 98), 0, -18);
+    // Half a lap behind the meal truck, in the same lane.
+    fuel.position.set(44 - ((t * 2.2 + 34) % 68), 0, -15.5);
   };
 }
 

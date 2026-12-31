@@ -33,7 +33,7 @@ export function trail(land: Group, level: number, index: number, coast: boolean,
       ground.add(cylinder(paint('#be6f3e'), 6, h, x, h * 0.5, z, 3, 7), cylinder(paint('#edac66'), 3.5, 0.7, x, h, z, 3.2, 7));
     }
     for (let i = 0; i < 14; i++) {
-      const x = 14 + randomAt() * 25,
+      const x = 42 + randomAt() * 25,
         z = -randomAt() * 60,
         m = paint('#447151');
       ground.add(cylinder(m, 0.31, 3.2, x, 1.6, z), box(1.7, 0.4, 0.43, m, x, 1.36, z), cylinder(m, 0.21, 1, x + 0.78, 1.81, z));
@@ -62,12 +62,13 @@ export function trail(land: Group, level: number, index: number, coast: boolean,
       g.add(box(12, 5, 9, tint, 0, 2.5, 0), cylinder(tint, 8, 4, 0, 7, 0, 0, 4), box(3, 4, 0.21, white, 0, 2, 4.54));
       for (const side of [-1, 1]) g.add(cylinder(white, 2, 9, side * 9, 4.5, 0), cylinder(tint, 2, 2, side * 9, 10, 0, 0.1));
     }
-    g.position.set(coast ? 54 : 27, 0, -18);
+    g.position.set(coast ? 54 : 56, 0, -18);
     ground.add(g);
   }
   if (!coast && level !== 5) {
     for (let i = 0; i < 6; i++) {
-      const x = 33 + randomAt() * 35,
+      // Clear of the runway and of the airport building beside it.
+      const x = 56 + randomAt() * 30,
         z = -8 - randomAt() * 44;
       ground.add(
         oval(
@@ -110,6 +111,7 @@ export function trail(land: Group, level: number, index: number, coast: boolean,
       box(0.88, 0.35, 0.76, navy, i * 4.5, 1.22, -29.2),
     );
   const convoy = bake(cars);
+  convoy.name = 'convoy';
   land.add(bake(ground), convoy);
   const sight = new Group();
   if (coast && index % 2 === 0) {

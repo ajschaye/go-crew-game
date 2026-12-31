@@ -5,12 +5,15 @@ import { radio, sounds, speak, ambience, quiet } from './audio.ts';
 import { prefs } from './crew.ts';
 import { load, serialize, checkBackup, storageStatus, type Save } from './save.ts';
 
+/** Buttons that act at once. Their name spoken aloud would cover the horn, or cut off what the crew is saying. */
+const WORDLESS = new Set(['Horn', 'Chime', 'View', 'Fast forward', 'Bucket view', 'Pause replay']);
+
 export function action(name: string, run: () => void, css = 'chip', icon = '') {
   const el = h('button', { class: css, label: name }, ...(icon ? [h('span', {}, icon), name] : [name]));
   el.type = 'button';
   el.onclick = () => {
     sounds.tap();
-    radio(name);
+    if (!WORDLESS.has(name)) radio(name);
     run();
   };
   return el;

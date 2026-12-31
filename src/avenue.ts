@@ -1,5 +1,5 @@
 import { repair } from './road.ts';
-import { Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, type Material, type Object3D } from 'three';
+import { Box3, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3, type Material, type Object3D } from 'three';
 import { bake, glow } from './bake.ts';
 import { box, lettering, paint, TRAFFIC } from './models.ts';
 import { oval, navy, white, red, gold, silver, glass, rubber, cylinder } from './depot.ts';
@@ -13,6 +13,9 @@ export function bends(level: number) {
     phase = { value: 0 },
     rate = 0.013 + level * 0.00087;
   const copies = new Map<Material, Material>();
+  /** Steam is made of sprites, which the shader cannot bend, so the whole vent moves. */
+  const vents: { vent: Object3D; block: Object3D; x: number }[] = [];
+  const offset = (ahead: number) => amount.value * (Math.sin(phase.value + ahead * rate) - Math.sin(phase.value));
   function curved(m: Material) {
     let copy = copies.get(m);
     if (!copy) {
@@ -41,6 +44,7 @@ export function bends(level: number) {
   return {
     add: (root: Object3D) =>
       root.traverse((o) => {
+        if (o.name === 'vent') vents.push({ vent: o, block: root, x: o.position.x });
         if (o instanceof Mesh && !o.userData.bent) {
           o.userData.bent = true;
           o.material = Array.isArray(o.material) ? o.material.map(curved) : curved(o.material);
@@ -49,8 +53,9 @@ export function bends(level: number) {
     update: (distance: number) => {
       phase.value = distance * rate + level;
       amount.value = calm() ? 0 : Math.min(1, Math.max(0, (distance - 20) / 32)) * (3.7 + 0.16 * level);
+      for (const { vent, block, x } of vents) vent.position.x = x + offset(-(block.position.z + vent.position.z));
     },
-    offset: (ahead: number) => amount.value * (Math.sin(phase.value + ahead * rate) - Math.sin(phase.value)),
+    offset,
     heading: (ahead: number) => -Math.atan(amount.value * rate * Math.cos(phase.value + ahead * rate)),
   };
 }
@@ -67,14 +72,17 @@ export function extraBlock(block: Group, parts: Group, piece: number, level: num
   // Reduce repeated details on distant blocks, retaining silhouettes and route markings.
   const details = block.children.slice().filter((o) => o instanceof Group || o.name === 'shopDetail');
   const parked = TRAFFIC.truck('slow', piece * 3 + 1);
-  parked.position.set(-s * 9.36, 0.2, -34);
+  parked.position.set(-s * 7.7, 0, -34);
   block.add(parked);
   const flag = new Group();
   for (let n = 0; n < 7; n++) flag.add(box(1.8, 0.155, 0.04, n % 2 ? white : red, 0.9, -n * 0.15, 0));
   flag.add(box(0.74, 0.62, 0.094, navy, 0.36, -0.23, 0));
   flag.position.set(-11.82, 5.8, -18);
-  block.add(flag);
-  parts.add(box(2.2, 0.075, 0.075, silver, -11.4, 5.89, -18));
+  // The park on level 4 has no wall to hang it from.
+  if (level !== 4) {
+    block.add(flag);
+    parts.add(box(2.2, 0.075, 0.075, silver, -11.4, 5.89, -18));
+  }
   const patch = paint('#555358');
   for (let n = 0; n < 4; n++) {
     const crack = box(0.045, 0.017, 1.3, patch, 2.26 + n * 0.28, 0.026, -26 + n * 1.16);
@@ -83,7 +91,9 @@ export function extraBlock(block: Group, parts: Group, piece: number, level: num
   }
   parts.add(box(repair.width, 0.014, repair.length, patch, repair.x, 0.028, -repair.ahead));
   for (const side of [-1, 1]) {
-    for (let n = 0; n < 5; n++) {
+    // Only where there are buildings: not over the park or the water.
+    const built = !((side === 1 && (level === 7 || level === 9)) || (side === -1 && level === 4));
+    for (let n = 0; n < 5 && built; n++) {
       const z = -14.8 - n * 2.5;
       const lit = night && n % 3 !== piece % 3;
       parts.add(
@@ -189,7 +199,7 @@ export function extraBlock(block: Group, parts: Group, piece: number, level: num
       const start = Math.max(0, 0.38 - progress) * 33;
       const exit = Math.max(0, progress - 0.71) * 42;
       taxi.rotation.y = s * (Math.PI / 2 - turn);
-      taxi.position.copy(p.set(s * (12.3 + start - 5 * Math.sin(turn)), 0, -5.5 - 5 * (1 - Math.cos(turn)) - exit));
+      taxi.position.copy(p.set(s * (12.3 + start - 4.55 * Math.sin(turn)), 0, -5.5 - 5 * (1 - Math.cos(turn)) - exit));
     } else {
       taxi.rotation.y = (s * Math.PI) / 2;
       taxi.position.copy(p.set(s * (26 - 52 * progress), 0, -5.5));
@@ -221,10 +231,14 @@ export function goods(kind: number) {
 }
 export function signals(model: Group) {
   const lights = new Group();
+  // Buses and vans are longer than cars, so the lamps go on whatever the back is.
+  // Measured in the model's own space, wherever it stands and whatever its size.
+  model.updateWorldMatrix(true, true);
+  const back = new Box3().setFromObject(model).applyMatrix4(model.matrixWorld.clone().invert()).max.z + 0.01;
   for (const s of [-1, 1])
     lights.add(
-      box(0.19, 0.16, 0.08, glow('#ffb02f'), s * 0.75, 0.94, 2.28),
-      box(0.24, 0.09, 0.08, glow('#ff2a12'), s * 0.54, 0.94, 2.28),
+      box(0.19, 0.16, 0.08, glow('#ffb02f'), s * 0.75, 0.94, back),
+      box(0.24, 0.09, 0.08, glow('#ff2a12'), s * 0.54, 0.94, back),
     );
   model.add(lights);
   return (c: Car, d: number, t: number) => {

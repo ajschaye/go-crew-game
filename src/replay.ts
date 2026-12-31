@@ -21,11 +21,11 @@ export class Highlights {
   private seen = -1;
   private timer?: number;
   private screen?: HTMLElement;
-  capture(surface: HTMLCanvasElement, t: number, frame: number, film = true) {
+  capture(surface: HTMLCanvasElement, t: number, frame: number, film = true, slow = false) {
     if (this.seen === frame) return;
     this.seen = frame;
     if (film) this.film.frame(surface, t);
-    if (t - this.last < (prefs.quality === 'Speed' || calm() ? 0.42 : 0.17)) return;
+    if (t - this.last < (slow ? 0.7 : prefs.quality === 'Speed' || calm() ? 0.42 : 0.17)) return;
     this.last = t;
     const board = this.board;
     board.width = 352;

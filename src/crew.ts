@@ -163,5 +163,7 @@ export function configure(raw: unknown) {
   }
   if (['Auto', 'Speed', 'Detail'].includes(String(obj.quality))) prefs.quality = String(obj.quality);
 }
-export const calm = () => prefs.still || matchMedia('(prefers-reduced-motion: reduce)').matches;
+let motion: MediaQueryList | undefined;
+/** Asked several times a frame, so the browser is asked for the query only once. */
+export const calm = () => prefs.still || (motion ??= matchMedia('(prefers-reduced-motion: reduce)')).matches;
 export const kit = { wear: blank() };

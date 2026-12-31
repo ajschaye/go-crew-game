@@ -191,13 +191,15 @@ export function fireground(
     if (!hose.visible) return;
     partner.hand('R').getWorldPosition(tip);
     hose.geometry.bend(line, 1);
-    const fire = target;
+    // The partner goes on to another window once one is nearly out. On hard they help less.
+    const enough = job.hard ? 0.7 : 0.35;
+    const fire = job.fires.find((f) => f.life > enough) ?? target;
     if (!fire || (!job.aim && job.time < 4)) return;
     stream.visible = true;
     aim.set(fire.x, fire.y + 0.74, z + 0.35);
     stream.update(t, tip, aim);
     // The partner cools the window, leaving the last part to the child.
-    if (fire.life > 0.35 && !job.hard) fire.life = Math.max(0.35, fire.life - dt * 0.125);
+    if (fire.life > enough) fire.life = Math.max(enough, fire.life - dt * 0.125);
   });
   return flames;
 }

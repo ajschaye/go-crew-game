@@ -100,7 +100,16 @@ export function partnerActions(
     scene.add(sleeve);
     let progress = 0;
     updates.push((_, dt) => {
-      if (progress === 1 || partner.path.length) return;
+      if (progress === 1) return;
+      if (partner.path.length) {
+        // Called away to the next step with it half on: leave it on the outlet, not in the air.
+        if (progress) {
+          progress = 1;
+          sleeve.rotation.set(Math.PI / 2, Math.PI, 0);
+          sleeve.position.copy(socket);
+        }
+        return;
+      }
       if (!progress) {
         if (Math.hypot(partner.position.x - PUMP.x, partner.position.z - PUMP.z) > 0.67) return;
         partner.hand('L').getWorldPosition(start);
@@ -115,13 +124,22 @@ export function partnerActions(
   }
   function bringCones(): void {
     partner.go([...CONES.map(([x, z]) => ({ x: x - 0.4, z: z + 0.6 })), { x: 5.4, z: -0.4 }], 'idle', -2.6);
+    let earlier = 1;
     CONES.forEach(([x, z], n) => {
+      let up = 0;
       const cone = cones([[0, 0]]);
       cone.position.set(x, 0, z);
       cone.visible = false;
       scene.add(cone);
-      updates.push(() => {
-        if (partner.path.length < CONES.length + 1 - n) cone.visible = true;
+      // If the child is quick the partner leaves early. Then the rest go up one after the other, not all at once.
+      updates.push((_, dt) => {
+        if (n === 0) earlier = 1;
+        if (up < 1 && earlier === 1 && partner.path.length < CONES.length + 1 - n) {
+          up = Math.min(1, up + dt * 5);
+          cone.visible = true;
+          cone.scale.setScalar(Math.max(0.01, up));
+        }
+        earlier = up;
       });
     });
   }

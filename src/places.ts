@@ -498,7 +498,7 @@ function cloudPictures(weather: Weather): SpriteMaterial[] {
   return found;
 }
 
-const SKY_DEPTH = 34;
+export const SKY_DEPTH = 34;
 
 /** Clouds beside the way, with fields, woods, roads and small towns far below. */
 function sky(weather: Weather, route = 1, season: Season = 'Summer', little = false): Place {
@@ -612,7 +612,7 @@ function land(piece: number, gap: number, night: boolean, level: number, season:
       // Hedges along the fields, small woods, and farm houses.
       if (dunes || Math.abs(x + 10) > 68 || (coast && x >= 30)) continue;
       const to = Math.abs(x + 10) < 65 ? homes : parts;
-      if (rand() < 0.6) parts.add(box(19, 0.7, 0.7, wood, x + 10, 0.35, -z - 0.3));
+      if (rand() < 0.6) to.add(box(19, 0.7, 0.7, wood, x + 10, 0.35, -z - 0.3));
       if (rand() < 0.3)
         for (let n = 0; n < 14; n++) {
           const tree = new Mesh(bush, wood);
@@ -651,7 +651,7 @@ export const HEIGHTS: Record<SkinId, (fromStop: number) => number> = {
 };
 
 /** What can be seen of a stop from the road. The stop itself is in arrival.ts. */
-export const STOP_PLACES: Record<StopKind, (weather: Weather) => { group: Group; update: (seconds: number) => void }> = {
+export const STOP_PLACES: Record<StopKind, (weather: Weather, snow?: boolean) => { group: Group; update: (seconds: number) => void }> = {
   fire(weather) {
     const group = new Group();
     const parts = new Group();
@@ -712,14 +712,15 @@ export const STOP_PLACES: Record<StopKind, (weather: Weather) => { group: Group;
     );
     return { group, update: (seconds) => smoke.update(seconds, 0.6) };
   },
-  airport() {
+  airport(weather, snow = false) {
     const group = new Group();
     const parts = new Group();
     const white = paint('#dcdedd', 0.9);
+    const roughness = weather === 'rain' ? 0.28 : 0.93;
     group.add(
-      ground('grass', 140, 200, 12, 0, -0.35, -10, { color: '#a9c27c' }),
-      ground('asphalt', 20, 200, 9, 0, -0.03, -10, { normal: true, color: '#b9bcc0' }),
-      ground('asphalt', 26, 90, 9, 22, -0.02, -22, { normal: true, color: '#d4d6d8' }),
+      snow ? box(140, 0.02, 200, paint('#eef3ff', 0.9), 0, -0.36, -10) : ground('grass', 140, 200, 12, 0, -0.35, -10, { color: '#a9c27c' }),
+      ground('asphalt', 20, 200, 9, 0, -0.03, -10, { normal: true, color: '#b9bcc0', roughness }),
+      ground('asphalt', 26, 90, 9, 22, -0.02, -22, { normal: true, color: '#d4d6d8', roughness }),
     );
     for (let z = -100; z < 80; z += 11) parts.add(box(0.5, 0.03, 6, white, 0, 0, z));
     for (const x of [-9, 9]) parts.add(box(0.3, 0.03, 198, white, x, 0, -10));
@@ -736,6 +737,8 @@ export const STOP_PLACES: Record<StopKind, (weather: Weather) => { group: Group;
       return bar;
     });
     const jet = TRAFFIC.plane('slow', 2);
+    // Turned to fly across first, and only then nose up or down.
+    jet.rotation.order = 'YXZ';
     group.add(jet);
     return {
       group,

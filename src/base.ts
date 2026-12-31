@@ -4,7 +4,7 @@ import { profile, routes, type Season, type Trip } from './crew.ts';
 import { h } from './dom.ts';
 import { type Player, PICTURES } from './save.ts';
 import type { Weather } from './levels.ts';
-import { type SkinId, type StopKind, SKINS } from './skins.ts';
+import { type SkinId, type StopKind } from './skins.ts';
 
 export type Expedition = 'boat' | 'helicopter' | 'station' | 'terminal';
 type Go = {
@@ -297,8 +297,4 @@ export function base(player: Player, go: Go) {
   }
   home();
   return panel;
-}
-
-export function briefing(skin: SkinId, level: number) {
-  return SKINS[skin].name + ' · ' + routes[skin][level - 1];
 }

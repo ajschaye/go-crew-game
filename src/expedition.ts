@@ -26,7 +26,7 @@ import { Drill } from './drill.ts';
 import { MarineEquipment } from './marine.ts';
 import { Highlights } from './replay.ts';
 import { patrols, directions, heading, taskName, type Call } from './patrol.ts';
-import { drops, disposeScene, withoutShadows } from './scene.ts';
+import { drops, disposeScene, withoutShadows, withShadows } from './scene.ts';
 import { airTank, hoseRoll, suitcase, trolley } from './gear.ts';
 import type { Expedition } from './base.ts';
 import { h } from './dom.ts';
@@ -671,5 +671,8 @@ export class Outing {
   }
   dropShadows() {
     withoutShadows(this.scene);
+  }
+  restoreShadows() {
+    withShadows(this.scene);
   }
 }

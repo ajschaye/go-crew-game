@@ -78,7 +78,8 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
     pitch = 0,
     roll = 0;
   let lean = 0,
-    yaw = 0;
+    yaw = 0,
+    nose = 0;
   return (drive: Drive, seconds: number, height: number, dt: number) => {
     const { sideSpeed, speed, distance, stopAt } = drive;
     const braking = stopAt !== null && speed < drive.level.speed;
@@ -88,6 +89,19 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
     lean += (turn - lean) * eased;
     yaw += (sideSpeed - yaw) * eased;
     const lift = height > 1 && height < 32;
+    // The nose dips under the brakes and lifts for takeoff. On landing it comes down gently and flares near the ground.
+    const wantNose = truck
+      ? braking
+        ? -0.045
+        : 0.026 * (1 - cruise)
+      : lift
+        ? stopAt === null
+          ? 0.12
+          : height < 7
+            ? 0.055
+            : -0.06
+        : 0;
+    nose += (wantNose - nose) * (1 - Math.exp(-dt * (truck ? 5 : 2.4)));
     if (truck && !reduced && wheels.length) {
       let liftSum = 0,
         fore = 0,
@@ -111,12 +125,8 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
       reduced
         ? 0
         : truck
-          ? pitch + (braking ? -0.045 : 0.026 * (1 - cruise))
-          : lift
-            ? stopAt
-              ? -0.08
-              : 0.09
-            : Math.sin(seconds * 1.8) * 0.009,
+          ? pitch + nose
+          : nose + (height > 1 ? Math.sin(seconds * 1.8) * 0.009 : 0),
       -yaw * (truck ? 0.014 : 0.016),
       roll - lean * (reduced ? 0.03 : truck ? 0.054 : 0.44),
     );

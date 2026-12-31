@@ -1,6 +1,6 @@
 import { prefs } from './crew.ts';
 /** The recorded voices, the music, and sounds made in code. */
-import { clipName, type Phrase, PHRASES, RADIO } from './phrases.ts';
+import { clipName, type Phrase, PHRASES, RADIO, WORDS } from './phrases.ts';
 
 let on = true;
 let context: AudioContext | undefined;
@@ -137,6 +137,12 @@ export async function speak(phrase: Phrase): Promise<number> {
   gain.setTargetAtTime(DUCKED, now, 0.05);
   gain.setTargetAtTime(1, now + sound.duration, 0.35);
   return sound.duration;
+}
+
+/** Seconds until whoever is speaking has finished. */
+export function speechLeft(): number {
+  if (!context || !speaking?.buffer) return 0;
+  return Math.max(0, started + speaking.buffer.duration - context.currentTime);
 }
 
 const DUCKED = 0.28;
@@ -469,6 +475,9 @@ export function radio(words: string) {
   const label = words.replace(/[^a-zA-Z0-9 .!?’]/gu, '').trim();
   if (!Object.hasOwn(RADIO, words)) {
     if (Object.hasOwn(RADIO, label)) words = label;
+    // Later stops have no recording with the street in it, so say what the call is.
+    else if (words.includes(' · ') && (WORDS as readonly string[]).includes(words.split(' · ')[0]!))
+      return void speak(words.split(' · ')[0] as Phrase);
     else if (label.startsWith('Guide left')) words = 'Guide left';
     else if (['Return', 'Pack', 'Load', 'Find', 'Help'].includes(label)) words = 'Match the picture on the cart.';
     else if (label.startsWith('Find all three')) words = 'Find all three';

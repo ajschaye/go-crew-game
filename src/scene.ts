@@ -1,9 +1,9 @@
-import { SpotLight } from 'three';
+import { SpotLight, Light, SkinnedMesh } from 'three';
 import { bends, goods, signals } from './avenue.ts';
 import { instruments, taxiPath, tug } from './vehicles.ts';
 import { engineHouse, wetRoad } from './dispatch.ts';
 import { runningGear } from './motion.ts';
-import { bus, flurry, pickupRing } from './district.ts';
+import { bus, flurry, FLURRY_FALL, pickupRing } from './district.ts';
 import { calm, prefs, type Trip } from './crew.ts';
 import { callFor } from './missions.ts';
 import {
@@ -28,7 +28,7 @@ import type { Weather } from './levels.ts';
 import { distant, TANKS, TRAFFIC, VEHICLES } from './models.ts';
 import { star, festival } from './discovery.ts';
 import { balloon, Confetti, rainbow } from './party.ts';
-import { headlightBeam, HEIGHTS, type Place, PLACES, STOP_PLACES } from './places.ts';
+import { headlightBeam, HEIGHTS, type Place, PLACES, STOP_PLACES, SKY_DEPTH } from './places.ts';
 import { type SkinId } from './skins.ts';
 import { lightUp, useSky } from './sky.ts';
 import { type Car, carAt, carX, pieceAt, random, SIGHT } from './traffic.ts';
@@ -93,6 +93,16 @@ export class DriveView {
   private rainbowAt = -Infinity;
   private crossed = false;
   private drawn = 0;
+  private lastTime = -1;
+  private bodyShown = true;
+  /** Hides the body but not its lamps. Fewer lights would make every material compile again, in the middle of the drive. */
+  private showBody(shown: boolean) {
+    if (shown === this.bodyShown) return;
+    this.bodyShown = shown;
+    this.vehicle.traverse((o) => {
+      if (!(o instanceof Light)) o.layers.set(shown ? 0 : 1);
+    });
+  }
 
   constructor(skin: SkinId, levelNumber: number, weather: Weather, little = false, trip?: Trip) {
     this.trip = trip;
@@ -118,7 +128,7 @@ export class DriveView {
     if (skin === 'truck' && weather === 'rain') this.rainTrail = wetRoad(this.scene);
     if (skin === 'plane' && !little) {
       this.tractor = tug(this.scene);
-      const strip = STOP_PLACES.airport(weather);
+      const strip = STOP_PLACES.airport(weather, season === 'Winter' || season === 'Holiday');
       this.runway = strip.group;
       this.groundTraffic = strip.update;
       this.scene.add(this.runway);
@@ -151,13 +161,16 @@ export class DriveView {
     this.vehicle.position.x = x;
     const dt = Math.min(0.15, Math.max(0, seconds - this.drawn));
     // Blinking says that nothing can hit the vehicle for a moment.
-    this.vehicle.visible = !this.cockpit && (prefs.steady || d.time >= d.safeUntil || Math.floor(seconds * 9) % 2 === 0);
+    // Nothing blinks or shakes while the drive stands still, as it does behind "Try again".
+    const live = d.time !== this.lastTime;
+    this.lastTime = d.time;
+    this.showBody(!this.cockpit && (!live || prefs.steady || d.time >= d.safeUntil || Math.floor(seconds * 9) % 2 === 0));
 
     const { pieces, gap } = this.place;
     pieces.forEach((piece, n) => {
       piece.position.z = pieceAt(n, pieces.length, gap, d.distance);
-      // Skip what the fog hides anyway.
-      piece.visible = piece.position.z > -this.far;
+      // Skip what the fog hides anyway, and what is all behind the camera.
+      piece.visible = piece.position.z > -this.far && piece.position.z - gap < 16;
     });
 
     this.place.animate?.(seconds);
@@ -191,7 +204,7 @@ export class DriveView {
     shadow.rotation.y = this.vehicle.rotation.y;
     this.rainTrail?.(d, seconds, this.vehicle.position.x, this.vehicle.rotation.y);
     this.instruments(d, seconds, this.cockpit, height);
-    if (this.snow) this.snow.position.set(Math.sin(seconds) * 2, (-seconds * 2.2) % 11, 0);
+    if (this.snow) this.snow.position.set(Math.sin(seconds) * 2, (-seconds * 2.2) % FLURRY_FALL, 0);
     for (const piece of pieces) {
       const land = piece.getObjectByName('land');
       if (!land) continue;
@@ -202,9 +215,11 @@ export class DriveView {
         part.userData.altitude ??= part.position.y;
         part.position.y = part.userData.altitude + Math.max(0, 30 - height);
       }
-      // Houses where the airport will be sink away before landing.
+      const convoy = land.getObjectByName('convoy');
+      if (convoy) convoy.visible = height > SKY_DEPTH * 0.85;
+      // Houses and trees where the airport is stay below the ground until the runway is well behind.
       const houses = land.getObjectByName('houses');
-      if (houses) houses.position.y = Math.min(0, (height - 16) * 0.35);
+      if (houses) houses.position.y = Math.min(0, Math.max(-6, (height / SKY_DEPTH - 0.97) * 40));
     }
 
     if (this.stop) this.stop.group.position.y = -height;
@@ -231,7 +246,7 @@ export class DriveView {
 
     this.party(d, seconds);
     if (this.rain) this.rain.position.set(x, -((seconds * 34) % 12), 0);
-    const shake = !calm() && d.time < d.safeUntil - 0.9 ? Math.sin(seconds * 70) * 0.15 : 0;
+    const shake = live && !calm() && d.time < d.safeUntil - 0.9 ? Math.sin(seconds * 70) * 0.15 : 0;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.follow += (this.vehicle.position.x - this.follow) * (1 - Math.exp(-dt * 6));
@@ -298,6 +313,7 @@ export class DriveView {
   }
 
   dropShadows = (): void => withoutShadows(this.scene);
+  restoreShadows = (): void => withShadows(this.scene);
 
   /** Gives the graphics memory back. Every try builds a new view, so without this a long session would run out. */
   dispose(): void {
@@ -391,7 +407,17 @@ export class DriveView {
 
 /** Lights stop casting shadows, which also makes the materials cheaper to draw. */
 export function withoutShadows(scene: Scene): void {
-  scene.traverse((o) => o instanceof DirectionalLight && (o.castShadow = false));
+  scene.traverse((o) => {
+    if (o instanceof DirectionalLight && o.castShadow) {
+      o.castShadow = false;
+      o.userData.shadows = true;
+    }
+  });
+}
+export function withShadows(scene: Scene): void {
+  scene.traverse((o) => {
+    if (o instanceof DirectionalLight && o.userData.shadows) o.castShadow = true;
+  });
 }
 
 /** Shared models and pictures are sent to the graphics chip again when they are next used, so this is safe for them too. */
@@ -408,6 +434,7 @@ export function disposeScene(scene: Object3D): void {
       }
     }
     if ('isInstancedMesh' in o && 'dispose' in o) (o as { dispose: () => void }).dispose();
+    if (o instanceof SkinnedMesh) o.skeleton.dispose();
     if ('shadow' in o) (o.shadow as { dispose(): void }).dispose();
   });
 }

@@ -71,6 +71,10 @@ export class RescueCamera {
     } else if (bonus === 'close') {
       eye.set(-4.6, 5.1, 14 * back);
       look.set(0.15, 1.8, 2.25);
+    } else if (bonus === 'door') {
+      // The cones, with the child's firefighter and the car behind them.
+      eye.set(1.6, 4.9, 11.5 * back);
+      look.set(1.6, 0.9, -1);
     } else if (bonus === 'tool') {
       eye.set(2, 5.6, 12 * back);
       look.set(6.2, 1, -1);
@@ -88,7 +92,9 @@ export class RescueCamera {
       look.set(x + (close ? 0.2 : -1.2), y * 0.85 + 0.9, z - 1);
       if (bucketView) {
         eye.set(x + 0.72, y + 1.58, z + 0.65);
-        look.copy(balcony!).add(new Vector3(0, 0.95, 0));
+        // Up at the person who waits, and on the way down out over the street.
+        if (step?.id === 'save' && job.mode === 'watch') look.set(x + 9, Math.max(0.5, y - 2.5), z + 3);
+        else look.copy(balcony!).add(new Vector3(0, 0.95, 0));
       }
     } else if (job.kind === 'airport') {
       const watching = job.mode === 'watch';

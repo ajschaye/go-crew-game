@@ -8,7 +8,9 @@ export function cylinder(m: Material, r: number, h: number, x: number, y: number
   return obj;
 }
 export function oval(m: Material, x: number, y: number, z: number, w: number, h: number, d: number) {
-  const obj = new Mesh(new SphereGeometry(1, 20, 12), m);
+  // Hands, shoes and paws are too small for anybody to count their corners, and there are hundreds of them in a street.
+  const small = Math.max(w, h, d) < 0.6;
+  const obj = new Mesh(new SphereGeometry(1, small ? 12 : 20, small ? 8 : 12), m);
   obj.position.set(x, y, z);
   obj.scale.set(w, h, d);
   return obj;

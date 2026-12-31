@@ -41,6 +41,17 @@ The family’s numbered plan and 12 extras are indexed in [the item review](WISH
 
 Open **Crew Base → Practice → Cutters**. Walk to the truck and take the tool. The arrow should point right from your firefighter, with dots leading to the car. In both camera views the entire circle should be visible above the action button. Tap the arrow, open the door twice, then help the passenger. Check that the arrow now points left toward the truck and tap it to return. Check that changing zoom does not cancel the walk. Repeat **Practice → Bags** in portrait. The route rules are in `tests/wayfinder.test.ts` and touch scenarios are in `e2e/navigation.spec.ts` and `e2e/upgrade.spec.ts`.
 
+## Double check of the 435 items
+
+A second pass read the code behind the list, played stops in a browser and looked at pictures of the drives. It found and fixed these faults:
+
+- **Drives:** scenery and toy cars stood on the runway after takeoff, a green lamp filled the screen on the way out of the garage, the news stand stood in a stoop, steam left the street in bends, and the truck blinked behind "Try again".
+- **Stops:** the driver of the crashed car stood in the closed car, the rescued person kept calling for help, the hero turned away at the end, and airport vehicles drove through walls.
+- **Sound:** the button names spoke over the horn and chime, later calls fell back to the device voice, and the bakery owner had a man's voice.
+- **Devices:** a picture held at 30 frames a second, as in Low Power Mode, was made blurry for nothing. Shadows did not come back after a drop. The screen lock was lost after switching apps. A new release waited for every window to close.
+
+`tests/polish.test.ts` covers the rules that can be checked without a picture. The fall in software frame rate in `trips.csv` did not come back: five truck drives in one tab stayed at 17.6 to 17.8 frames a second, and geometry, texture and heap figures stayed level. After blocks behind the camera were skipped, the same street fell from about 308,000 to 191,000 triangles. No physical device was used.
+
 ## Repeated trips
 
 On the follow-up game build, 12 alternating sorties ran in a single Chromium tab in 4.41 minutes with at least 18 seconds of accelerated travel on each trip. No page errors or WebGL errors were logged. The peak texture count after warmup was 85 on the truck route and 46 in the airplane. The JavaScript heap after each return and explicit garbage collection was 11.41 MiB on the first return, 12.28 MiB on the tenth, 12.30 MiB on the eleventh and 12.29 MiB on the last. This short run cannot rule out a slow leak over hours. [Raw trip data](trips.csv)

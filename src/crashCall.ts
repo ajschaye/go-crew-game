@@ -155,12 +155,12 @@ export function crashCall(
     }
   const tow = bake(rig);
   tow.rotation.y = Math.PI / 2;
-  tow.position.set(21, 0, 1.83);
+  tow.position.set(21, 0, 2.55);
   scene.add(tow);
   let reassured = false;
   updates.push((t, dt) => {
     hazards.visible = prefs.steady || Math.sin(t * 6) > 0.1;
-    if (!reassured && current(job)?.id === 'door') {
+    if (!reassured && job.mode === 'act' && current(job)?.id === 'door') {
       reassured = true;
       radio('We are here to help. You are safe.');
     }

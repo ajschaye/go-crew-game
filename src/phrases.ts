@@ -54,7 +54,7 @@ export const LINES = {
 export const RADIO = {
   "Go Crew! Fire at the bakery!": "crew",
   "Up here! I’m on the balcony!": "woman",
-  "You saved my bakery! Thank you, Go Crew!": "man",
+  "You saved my bakery! Thank you, Go Crew!": "woman",
   "We are here to help. You are safe.": "hero",
   "All clear. Everybody is safe!": "partner",
   "Your family is here. You’re safe together!": "crew",
@@ -71,6 +71,9 @@ export const RADIO = {
   "You brought everyone home!": "partner",
   "Great flying, Captain!": "pilot",
   "What a team!": "hero",
+  "Smooth landing, Captain!": "loader",
+  "Everyone got there safely!": "crew",
+  "Walk here": "partner",
   "You earned your wings!": "loader",
   "Well done, firefighter!": "crew",
   "Hook up the hose": "partner",

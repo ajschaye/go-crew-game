@@ -1,15 +1,21 @@
-// The previous release stays active until every window using it closes.
+// The previous release stays active until every window using it closes, or the game asks for the new one between drives.
 // Cache only the known, same-origin game assets, never personal files.
 self.addEventListener('install', (event) =>
   event.waitUntil(
     (async () => {
       const storage = await caches.open(release);
       for (let n = 0; n < files.length; n += 8) {
-        await storage.addAll(files.slice(n, n + 8).map((path) => new Request(path, { cache: 'reload' })));
+        // A download that was cut off goes on from here the next time.
+        const wanted = [];
+        for (const path of files.slice(n, n + 8)) if (!(await storage.match(path))) wanted.push(path);
+        await storage.addAll(wanted.map((path) => new Request(path, { cache: 'reload' })));
       }
     })(),
   ),
 );
+self.addEventListener('message', (event) => {
+  if (event.data === 'update') void self.skipWaiting();
+});
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {

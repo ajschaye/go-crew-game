@@ -100,6 +100,7 @@ export class Little {
   }
 
   dropShadows = (): void => this.view.dropShadows();
+  restoreShadows = (): void => this.view.restoreShadows();
 
   close(): void {
     this.closed = true;

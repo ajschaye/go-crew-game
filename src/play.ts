@@ -12,7 +12,7 @@ import { startDrive, callFor, rescueCount, bagTag, tags } from './missions.ts';
 import type { WebGLRenderer } from 'three';
 import { Arrival } from './arrival.ts';
 import { loadPeople } from './assets.ts';
-import { ambience, quiet, sounds, speak } from './audio.ts';
+import { ambience, quiet, sounds, speak, speechLeft } from './audio.ts';
 import { keepAwake } from './awake.ts';
 import { button, h, heading } from './dom.ts';
 import { type Drive, leaveStop, step } from './drive.ts';
@@ -92,6 +92,9 @@ export class Play {
   private gear = 0;
   private lastRain = 0;
   private quick = false;
+  /** Seconds a frame takes, on average. Recording stops first when the device is struggling. */
+  private pace = 1 / 60;
+  private viewButton: HTMLButtonElement;
   private deck = h('div', { class: 'dashboard' });
   private controls = h('div', { class: 'on-road' });
   private get tour() {
@@ -179,7 +182,7 @@ export class Play {
       this.goal,
       button('Stop', () => this.pause(), { class: 'red' }),
     );
-    const view = action(
+    const view = (this.viewButton = action(
       'View',
       () => {
         this.view.cockpit = !this.view.cockpit;
@@ -188,7 +191,7 @@ export class Play {
       },
       'chip',
       '👀',
-    );
+    ));
     this.deck.classList.add(o.skin);
     this.deck.hidden = true;
     this.deck.append(h('b', {}, 'GO CREW'), h('output', {}));
@@ -250,6 +253,9 @@ export class Play {
     }
     this.o.driver?.(this.drive.leg);
     this.controls.hidden = false;
+    // The view stays as the child left it, also after a stop.
+    this.deck.hidden = !this.view.cockpit;
+    this.viewButton.setAttribute('aria-pressed', String(this.view.cockpit));
     const mine = ++this.run;
     this.panel.hidden = true;
     this.hud.hidden = false;
@@ -339,9 +345,15 @@ export class Play {
     this.view.dropShadows();
     this.arrival?.dropShadows();
   }
+  restoreShadows(): void {
+    this.view.restoreShadows();
+    this.arrival?.restoreShadows();
+  }
 
   frame(renderer: WebGLRenderer, seconds: number, elapsed: number, aspect: number): void {
     const { steering, settings, catchUp } = this.o;
+    this.pace += (Math.min(elapsed, 0.2) - this.pace) * 0.04;
+    const film = this.pace < 1 / 27;
     this.hum(seconds);
     if (this.driving) {
       const truck = this.o.skin === 'truck',
@@ -375,7 +387,7 @@ export class Play {
       for (let i = 1; i < fast; i++) scene.advance(seconds, dt * Math.min(1, fast - i));
       scene.frame(renderer, seconds, dt, aspect);
       if (dt > 0 && (scene.active || scene.job.mode === 'done'))
-        this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
+        this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame, film, !film);
       this.guide(elapsed);
       scene.pointToCircle(this.pointer);
       this.showBubble(elapsed);
@@ -420,7 +432,7 @@ export class Play {
     this.showStatus();
     this.view.draw(renderer, this.drive, seconds, aspect);
     if (this.driving && !this.tour && this.drive.time < 4)
-      this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame, false);
+      this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame, false, !film);
     if (!this.deck.hidden)
       set(
         this.deck.lastElementChild as HTMLElement,
@@ -745,6 +757,11 @@ export class Play {
     void keepAwake(false);
     sounds.win();
     this.soon = null;
+    const mine = this.run;
+    // Let the last line of the job finish before the thank-you.
+    const wait = Math.min(2.5, speechLeft());
+    if (wait > 0.2) await new Promise((done) => setTimeout(done, wait * 1000));
+    if (mine !== this.run) return;
     const { job } = this.arrival!;
     this.score.fires += job.fires.length;
     this.score.people += rescueCount(job) + (this.o.trip?.activity === 'family' ? 2 : 0);
@@ -755,7 +772,6 @@ export class Play {
       this.line = null;
       radio(thanks);
     } else this.talk(job.thanks);
-    const mine = this.run;
     await new Promise((done) => setTimeout(done, THANKS_MS));
     if (mine !== this.run) return;
     this.say('');
@@ -828,7 +844,7 @@ export class Play {
       this.o.skin === 'plane'
         ? this.o.level === 10
           ? 'You earned your wings!'
-          : 'Great flying, Captain!'
+          : ['Great flying, Captain!', 'Smooth landing, Captain!', 'Everyone got there safely!'][this.o.level % 3]!
         : ['You brought everyone home!', 'What a team!', 'Well done, firefighter!'][this.o.level % 3]!,
     );
   }

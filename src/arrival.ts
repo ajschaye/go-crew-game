@@ -2,7 +2,7 @@ import { passBy } from './footwork.ts';
 import type { Wayfinder } from './wayfinder.ts';
 import { RescueCamera } from './rescueCamera.ts';
 import { Airfield, DOOR } from './airfield.ts';
-import { flurry } from './district.ts';
+import { flurry, FLURRY_FALL } from './district.ts';
 import { Assignment } from './bonus.ts';
 import { equipment } from './equipment.ts';
 import { partnerActions } from './partner.ts';
@@ -24,7 +24,6 @@ import {
   type WebGLRenderer,
   type Object3D,
 } from 'three';
-import type { PersonName } from './assets.ts';
 import { sounds } from './audio.ts';
 import { Flame } from './effects.ts';
 import { BUCKET, current, isNear, type Job, newJob, type Spot, type StepId, stepJob } from './job.ts';
@@ -33,7 +32,7 @@ import type { Weather } from './levels.ts';
 import { paint } from './models.ts';
 import { Person } from './person.ts';
 import type { Speaker } from './phrases.ts';
-import { drops, disposeScene, withoutShadows } from './scene.ts';
+import { drops, disposeScene, withoutShadows, withShadows } from './scene.ts';
 import type { SkinId, StopKind } from './skins.ts';
 import { lightUp, useSky } from './sky.ts';
 
@@ -61,6 +60,7 @@ export class Arrival {
   private people: Person[] = [];
   private friend: Person | null = null;
   private follows = false;
+  private safe = false;
   private marker: Group;
   private updates: ((seconds: number, dt: number) => void)[] = [];
   private canvas: HTMLCanvasElement;
@@ -117,7 +117,7 @@ export class Arrival {
     if (timeOfYear !== 'Summer') {
       const snow = flurry(timeOfYear);
       this.scene.add(snow);
-      this.updates.push((t) => snow.position.set(-3 + Math.sin(t), (-t * 2) % 11, 9));
+      this.updates.push((t) => snow.position.set(-3 + Math.sin(t), (-t * 2) % FLURRY_FALL, 9));
     }
     this.thumb = thumb;
     this.canvas = canvas;
@@ -352,6 +352,9 @@ export class Arrival {
     if (aboard && job.mode !== 'act') crew.face = step?.id === 'save' && job.mode === 'watch' ? 0.4 : Math.PI;
     if (job.mode === 'act' && step) this.faceWork(step.id);
     if (job.mode === 'spray') crew.face = job.aim ? Math.atan2(job.aim.x - job.x, WALL_Z - job.z) : Math.PI;
+    // The job is done, so they turn to the child and wave.
+    crew.gesture = job.mode === 'done' ? 'wave' : 'idle';
+    if (job.mode === 'done') crew.face = 0;
     crew.play(
       job.moving || this.entry < 1
         ? 'run'
@@ -377,7 +380,7 @@ export class Arrival {
           ? 'wave'
           : aboard && step?.id === 'save' && job.mode === 'watch'
             ? 'hold'
-            : this.balcony && !this.follows
+            : this.balcony && !this.follows && !this.safe
               ? 'wave'
               : 'idle';
     if (this.demoUntil > 0) {
@@ -421,7 +424,7 @@ export class Arrival {
       p.update(queued ? 0 : dt);
     }
     if (this.friend) {
-      this.friend.concern = !this.follows && job.mode !== 'done' && !aboard;
+      this.friend.concern = !this.follows && !this.safe && job.mode !== 'done' && !aboard;
       this.friend.update(dt);
       if (this.follows && this.friend.position.distanceTo(crew.position) < 1.29 && job.mode !== 'act') {
         this.assistance.lerpVectors(this.friend.position, crew.position, 0.5);
@@ -574,9 +577,14 @@ export class Arrival {
         this.tools!.dropTools();
         return;
       case 'door':
+        // The driver is there as soon as the door is open, sitting sideways on the seat.
+        this.friend = new Person('man', 3, -1.86);
+        this.friend.rest = { move: 'sit', face: 0 };
+        this.scene.add(this.friend);
         return this.tools!.dropTools();
       case 'help':
-        if (!this.friend) this.meetFriend('man', { x: 2.7, z: -1.75 }, { x: 2.2, z: -0.9 });
+        // On the balcony calls nobody has to be helped out of a car.
+        if (this.job.kind === 'crash') this.friend?.go([{ x: 2.2, z: -0.9 }]);
         this.follows = true;
         return;
       case 'seat':
@@ -609,6 +617,7 @@ export class Arrival {
         if (t >= 1 && !this.follows) {
           friend.position.set(BUCKET.x + 0.9, 0, BUCKET.z + 1.1);
           this.follows = true;
+          friend.rest.move = 'idle';
           t = -1;
         }
         return;
@@ -641,7 +650,8 @@ export class Arrival {
         friend.reachFor('R', bucket.localToWorld(this.rail.set(0.16, 1, 0.47)));
         friend.reachFor('L', bucket.localToWorld(this.rail.set(0.62, 1, 0.47)));
       }
-      friend.play(t < 1 || out > 0 ? 'walk' : 'idle');
+      // Through `rest`, because the person settles into that on every frame.
+      friend.rest.move = t < 1 || out > 0 ? 'walk' : 'idle';
       if (t < 1 || sent) return;
       sent = true;
       this.partner.go(
@@ -656,23 +666,19 @@ export class Arrival {
     });
   }
 
-  private meetFriend(name: PersonName, from: Spot, to: Spot): void {
-    this.friend = new Person(name, from.x, from.z).walkTo(to);
-    this.scene.add(this.friend);
-  }
-
   private sitDown(): void {
     this.follows = false;
+    this.safe = true;
     const friend = this.friend!;
     friend.speed = 1.6;
+    friend.rest = { move: 'idle' };
     friend.walkTo({ x: SEAT.x + 0.55, z: SEAT.z });
     let seated = false;
     this.updates.push(() => {
       if (seated || friend.path.length) return;
       seated = true;
       friend.position.copy(SEAT);
-      friend.face = Math.PI / 2;
-      friend.play('sit');
+      friend.rest = { move: 'sit', face: Math.PI / 2 };
     });
   }
 
@@ -687,6 +693,7 @@ export class Arrival {
   private tools?: ReturnType<typeof equipment>;
   private help: ReturnType<typeof partnerActions>;
   dropShadows = (): void => withoutShadows(this.scene);
+  restoreShadows = (): void => withShadows(this.scene);
   isNear = (): boolean => isNear(this.job);
 
   close(): void {

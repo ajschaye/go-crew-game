@@ -188,7 +188,7 @@ export function taxiPath(ride: Group, d: Drive) {
   if (d.stopAt === null && dist < 14) {
     const back = smooth(dist / 3),
       taxi = smooth((dist - 3) / 11);
-    ride.position.z = (2.45 * back + Math.min(dist, 3)) * (1 - taxi);
+    ride.position.z = (2.45 * back - 2.3 + Math.min(dist, 3)) * (1 - taxi);
     ride.position.x = ride.position.x * taxi + 4.6 * (1 - taxi);
     ride.rotation.y += Math.sin(taxi * Math.PI) * 0.48;
   } else {

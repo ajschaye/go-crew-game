@@ -330,6 +330,10 @@ canvas.addEventListener('webglcontextrestored', () => {
 let sinceReadout = 1;
 /** Seconds in a row that a drive has been too slow to look smooth. */
 let slow = 0;
+/** What the last step down gave up, to take it back if it did not help. */
+let lowered: { fps: number; sharpness: number; shadows: boolean } | null = null;
+/** The picture is held at about 30 a second by something else, such as Low Power Mode. */
+let capped = false;
 readout.hidden = !debug;
 // Lets the browser tests, and anyone testing by hand, look at the drive.
 if (debug)
@@ -340,6 +344,21 @@ if (debug)
   });
 /** Shadows go once the picture is down to one dot per point, and after that it gets coarser still. */
 function lower(): void {
+  const now = 1 / frameDuration;
+  // iOS holds the picture at 30 in Low Power Mode. A blurry picture is no faster then, so go back to the last one.
+  if (lowered && now >= 27 && now < lowered.fps * 1.08) {
+    capped = true;
+    sharpness = lowered.sharpness;
+    if (lowered.shadows) {
+      renderer.shadowMap.enabled = true;
+      play?.restoreShadows();
+    }
+    lowered = null;
+    renderer.setPixelRatio(sharpness);
+    renderer.setSize(innerWidth, innerHeight, false);
+    return;
+  }
+  lowered = { fps: now, sharpness, shadows: renderer.shadowMap.enabled };
   if (sharpness <= 1 && renderer.shadowMap.enabled) {
     play?.dropShadows();
     renderer.shadowMap.enabled = false;
@@ -380,6 +399,7 @@ requestAnimationFrame(function frame(now) {
   }
   if (!coarse && prefs.quality !== 'Speed' && smooth > 8 && sharpness >= 1 && !renderer.shadowMap.enabled) {
     renderer.shadowMap.enabled = true;
+    play?.restoreShadows();
     smooth = 0;
   }
   if (!coarse && prefs.quality !== 'Speed' && smooth > 8 && sharpness < Math.min(2, devicePixelRatio)) {
@@ -433,7 +453,11 @@ requestAnimationFrame(function frame(now) {
   skipSample = false;
   // A smooth picture matters more than a sharp one, so give up some sharpness on a device that cannot keep up.
   smooth = play && fps > 56 ? smooth + elapsed : 0;
-  slow = play && fps < (prefs.quality === 'Detail' ? 31 : 45) ? slow + elapsed : 0;
+  if (smooth > 4) {
+    capped = false;
+    lowered = null;
+  }
+  slow = play && fps < (capped ? 26 : prefs.quality === 'Detail' ? 31 : 45) ? slow + elapsed : 0;
   sinceReadout += elapsed;
   if (debug && sinceReadout > 0.2) {
     sinceReadout = 0;
@@ -449,7 +473,20 @@ if (import.meta.env.PROD && !coarse && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
-      .then(async () => {
+      .then(async (registration) => {
+        // A new version may take over when the game opens or comes back, but never in the middle of a drive.
+        const swap = () => !play && registration.waiting?.postMessage('update');
+        const had = navigator.serviceWorker.controller;
+        navigator.serviceWorker.addEventListener('controllerchange', () => had && !play && location.reload());
+        swap();
+        let looked = Date.now();
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) return;
+          swap();
+          if (Date.now() - looked < 600_000) return;
+          looked = Date.now();
+          void registration.update().catch(() => {});
+        });
         await navigator.serviceWorker.ready;
         document.documentElement.dataset.offline = 'ready';
       })

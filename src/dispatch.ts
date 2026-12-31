@@ -52,7 +52,8 @@ export function engineHouse(scene: Scene) {
     shutter.position.y = 6 * f;
     shutter.scale.y = 1 - f * 0.995;
     status.material instanceof MeshBasicMaterial && status.material.color.set(f === 1 ? '#32ef85' : '#ff3020');
-    if (drive.distance > 7) shutter.visible = false;
+    // Past this point they would fill the screen on their way over the camera.
+    if (drive.distance > 5) shutter.visible = status.visible = false;
   };
 }
 

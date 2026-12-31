@@ -46,7 +46,22 @@ export function bus(school: boolean) {
 
 function cart() {
   const g = new Group();
-  g.add(box(1.05, 1, 1.98, silver, 0, 0.69, 0), cylinder(navy, 0.04, 2.35, 0, 1.2, 0));
+  g.add(
+    box(1.05, 0.72, 1.98, red, 0, 0.62, 0),
+    box(1.13, 0.07, 2.08, silver, 0, 1.01, 0),
+    box(0.8, 0.36, 0.86, glass, 0, 1.22, -0.5),
+    box(0.86, 0.05, 0.92, silver, 0, 1.42, -0.5),
+    cylinder(navy, 0.04, 2.35, 0, 1.2, 0),
+  );
+  // Buns behind the glass, bottles on the counter, and a painted sign on both long sides.
+  for (let i = 0; i < 3; i++) g.add(oval(gold, 0, 1.12, -0.76 + i * 0.26, 0.3, 0.07, 0.09));
+  g.add(cylinder(red, 0.05, 0.24, 0.3, 1.16, 0.4), cylinder(gold, 0.05, 0.24, 0.3, 1.16, 0.56));
+  for (const s of [-1, 1]) {
+    const sign = lettering('HOT DOGS', '#fff3c8', 1.6, 0.36);
+    sign.position.set(s * 0.535, 0.66, 0);
+    sign.rotation.y = (s * Math.PI) / 2;
+    g.add(sign);
+  }
   for (const z of [-0.64, 0.64]) {
     const wheel = cylinder(rubber, 0.24, 1.08, 0, 0.24, z);
     wheel.rotation.z = Math.PI / 2;
@@ -91,7 +106,8 @@ export function dressBlock(block: Group, parts: Group, piece: number, level: num
     const news = lettering('NEWS', '#ffffff', 1.42, 0.35);
     news.position.set(0, 2.08, 0.63);
     stand.add(news);
-    stand.position.set(-side * 10.52, 0.16, -26);
+    // Between the stoops of the brownstones, where there are any.
+    stand.position.set(-side * 10.52, 0.16, -20.9);
     stand.rotation.y = side * 0.63;
     parts.add(stand);
   }
@@ -152,6 +168,7 @@ export function dressBlock(block: Group, parts: Group, piece: number, level: num
   taxi.rotation.y = Math.PI / 2;
   taxi.position.set(17, 0, -5.5);
   const vent = new Smoke(3, 0.58, '#eeeef2', piece);
+  vent.name = 'vent';
   vent.position.set(-side * 8.09, 0.06, -23);
   const pet = cat();
   pet.position.set(-side * 9.85, 0.19, -53);
@@ -179,7 +196,8 @@ export function dressBlock(block: Group, parts: Group, piece: number, level: num
     }
   }
   const update = extraBlock(block, parts, piece, level, little, night);
-  walker.position.x = -side * 11.47;
+  // Outside the stoops and the stand, and inside the trees.
+  walker.position.x = -side * (piece % 2 === 0 ? 9.15 : 11.47);
   block.add(taxi, vent, pet, walker);
   return (seconds: number) => {
     if (!block.visible) return;
@@ -202,10 +220,15 @@ export function dressBlock(block: Group, parts: Group, piece: number, level: num
     }
     update(seconds, walker, taxi);
     if (Math.abs(walker.position.z + block.position.z) < 17) {
-      limbs[2]!.rotation.z = -2.36 + 0.39 * Math.sin(seconds * 7);
-      limbs[3]!.position.set(-0.62, 1.54, 0.13);
+      // The arm turns about the shoulder, and the hand stays at the end of it.
+      const up = 0.62 + 0.36 * Math.sin(seconds * 7);
+      limbs[2]!.rotation.set(0, 0, up);
+      limbs[2]!.position.set(-0.22 - 0.27 * Math.sin(up), 1.34 + 0.27 * Math.cos(up), 0);
+      limbs[3]!.position.set(-0.22 - 0.58 * Math.sin(up), 1.34 + 0.58 * Math.cos(up), 0);
     } else {
       limbs[2]!.rotation.z = -0.15;
+      limbs[2]!.position.x = -0.252;
+      limbs[2]!.position.y = 1.095;
       limbs[3]!.position.y = 0.785;
       limbs[3]!.position.x = -0.3;
     }
@@ -225,6 +248,8 @@ export function landscape(land: Group, level: number, index: number, season: Sea
     ground.material = (ground.material as MeshBasicMaterial).clone();
     const material = ground.material as MeshBasicMaterial;
     material.vertexColors = false;
+    // The picture is of green grass, and would show through the snow.
+    if (snow) material.map = null;
     material.color.set(snow ? '#eef3ff' : '#d89a46');
   }
   if (coast) {
@@ -287,11 +312,17 @@ export function landscape(land: Group, level: number, index: number, season: Sea
   };
 }
 
+/** How far snow and leaves fall before the picture repeats. */
+export const FLURRY_FALL = 11;
 export function flurry(season: Season) {
   const autumn = season === 'Fall',
     r = random(27);
   const points = new Float32BufferAttribute(new Float32Array(690 * 3), 3);
-  for (let i = 0; i < points.count; i++) points.setXYZ(i, r() * 37 - 18, r() * 35 - 7, 8 - r() * 52);
+  // The cloud falls 11 m and starts again. It is the same every 11 m, so nobody sees it start.
+  for (let i = 0; i < points.count; i += 3) {
+    const [x, y, z] = [r() * 37 - 18, r() * FLURRY_FALL - 7, 8 - r() * 52];
+    for (let k = 0; k < 3; k++) points.setXYZ(i + k, x, y + k * FLURRY_FALL, z);
+  }
   const cloud = new Points(
     new BufferGeometry().setAttribute('position', points),
     new PointsMaterial({ size: autumn ? 0.128 : 0.07, color: autumn ? '#f38619' : '#ffffff' }),

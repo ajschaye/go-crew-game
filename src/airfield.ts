@@ -89,7 +89,8 @@ export class Airfield {
     plane.position.set(0, 0, PLANE_Z);
     plane.rotation.y = Math.PI / 2;
     scene.add(plane);
-    if (airports[level - 1] !== 'regional') scene.add(far, bridges[0]!);
+    // An island airport has the sea there instead.
+    if (airports[level - 1] !== 'regional' && airports[level - 1] !== 'island') scene.add(far, bridges[0]!);
     if (airports[level - 1] === 'hub') scene.add(third, bridges[1]!);
     const riders = plane.children.filter((o) => o.name === 'riders');
     this.updates.push(() => {
@@ -133,7 +134,7 @@ export class Airfield {
     if (level >= 8) {
       const helper = (this.escort = new Person('crew', -10.55, 6.55, 1.45));
       const bus = busModel(false);
-      bus.position.set(-18.8, 0, 3.9);
+      bus.position.set(-17.1, 0, 3.9);
       bus.rotation.y = Math.PI / 2;
       this.people.push(helper);
       scene.add(helper, bus);

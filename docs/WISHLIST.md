@@ -186,7 +186,7 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 | 142 | Wing flex | Present | Animated gear and covers, with a vertex deformation on the outboard wing. | [motion.ts](../src/motion.ts), [vehicles.ts](../src/vehicles.ts) |
 | 143 | Airport departure | Present | The tug follows the nose gear, pulls clear and the plane taxis to the runway. A landing turn and separate gate scene keep boarding short. | [vehicles.ts](../src/vehicles.ts), [scene.ts](../src/scene.ts), [groundOps.ts](../src/groundOps.ts) |
 | 144 | Pushback | Present | The tug follows the nose gear, pulls clear and the plane taxis to the runway. A landing turn and separate gate scene keep boarding short. | [vehicles.ts](../src/vehicles.ts), [scene.ts](../src/scene.ts), [groundOps.ts](../src/groundOps.ts) |
-| 145 | Taxi out | Present | The tug follows the nose gear, pulls clear and the plane taxis to the runway. A landing turn and separate gate scene keep boarding short. | [vehicles.ts](../src/vehicles.ts), [scene.ts](../src/scene.ts), [groundOps.ts](../src/groundOps.ts) |
+| 145 | Taxi out | Present | The tug follows the nose gear, pulls clear at walking pace and the plane taxis to the runway. A landing turn and separate gate scene keep boarding short. | [vehicles.ts](../src/vehicles.ts), [scene.ts](../src/scene.ts), [groundOps.ts](../src/groundOps.ts) |
 | 146 | Takeoff spool | Present | Automated roll-back, taxi turn, runway acceleration and pitch into the climb. | [scene.ts](../src/scene.ts), [vehicles.ts](../src/vehicles.ts), [places.ts](../src/places.ts) |
 | 147 | Rotation and climb | Present | Automated roll-back, taxi turn, runway acceleration and pitch into the climb. | [scene.ts](../src/scene.ts), [vehicles.ts](../src/vehicles.ts), [places.ts](../src/places.ts) |
 | 148 | Bank | Present | Filtered bank, light buffeting and translucent cloud passes above the runway. | [motion.ts](../src/motion.ts), [places.ts](../src/places.ts) |
@@ -283,9 +283,9 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 
 | ID | Request | Status | Scope or remaining work | Source |
 |---|---|---|---|---|
-| 222 | Dawn | Present | In Make a mission choose Dawn, Day, Sunset, Dusk or Night. Sky color, sun and exposure respond. | [sky.ts](../src/sky.ts), [base.ts](../src/base.ts) |
+| 222 | Dawn | Present | Truck and airplane level 4 are at dawn. In Make a mission choose Dawn, Day, Sunset, Dusk or Night. Sky color, sun and exposure respond. | [sky.ts](../src/sky.ts), [base.ts](../src/base.ts) |
 | 223 | Midday | Present | In Make a mission choose Dawn, Day, Sunset, Dusk or Night. Sky color, sun and exposure respond. | [sky.ts](../src/sky.ts), [base.ts](../src/base.ts) |
-| 224 | Sunset | Present | In Make a mission choose Dawn, Day, Sunset, Dusk or Night. Sky color, sun and exposure respond. | [sky.ts](../src/sky.ts), [base.ts](../src/base.ts) |
+| 224 | Sunset | Present | Truck and airplane level 5 are at sunset. In Make a mission choose Dawn, Day, Sunset, Dusk or Night. Sky color, sun and exposure respond. | [sky.ts](../src/sky.ts), [base.ts](../src/base.ts) |
 | 225 | Blue hour | Present | In Make a mission choose Dawn, Day, Sunset, Dusk or Night. Sky color, sun and exposure respond. | [sky.ts](../src/sky.ts), [base.ts](../src/base.ts) |
 | 226 | Night sky | Present | In Make a mission choose Dawn, Day, Sunset, Dusk or Night. Sky color, sun and exposure respond. | [sky.ts](../src/sky.ts), [base.ts](../src/base.ts) |
 | 227 | Soft shadows | Present | Directional shadows, vehicle ground shading, sky reflections on paint and glazing. | [sky.ts](../src/sky.ts), [motion.ts](../src/motion.ts), [assets.ts](../src/assets.ts) |
@@ -489,7 +489,7 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 | 385 | Timing by scene | Present | The frame report separates truck, plane, fire, rescue, crash and airport by active phase. Measurements depend on the device and settings. | [main.ts](../src/main.ts), [diagnostics.ts](../src/diagnostics.ts) |
 | 386 | Physical device measurements | Device check | No physical iPad mini or iPhone Duo was available. Sustained 30 FPS and the 60 FPS target remain unverified. | [diagnostics.ts](../src/diagnostics.ts), [main.ts](../src/main.ts) |
 | 387 | LOD | Present | Simplified distant traffic, culled shop details, merged street meshes and vehicle reuse. | [scene.ts](../src/scene.ts), [avenue.ts](../src/avenue.ts), [bake.ts](../src/bake.ts), [models.ts](../src/models.ts) |
-| 388 | Distant simplification | Present | Distant facades switch to a combined silhouette. Vehicles use proxies and small shop details disappear in the fog. | [places.ts](../src/places.ts), [avenue.ts](../src/avenue.ts), [scene.ts](../src/scene.ts) |
+| 388 | Distant simplification | Present | Blocks behind the camera are skipped and small round parts use fewer triangles. Distant facades switch to a combined silhouette. Vehicles use proxies and small shop details disappear in the fog. | [places.ts](../src/places.ts), [avenue.ts](../src/avenue.ts), [scene.ts](../src/scene.ts) |
 | 389 | Batching | Present | Simplified distant traffic, culled shop details, merged street meshes and vehicle reuse. | [scene.ts](../src/scene.ts), [avenue.ts](../src/avenue.ts), [bake.ts](../src/bake.ts), [models.ts](../src/models.ts) |
 | 390 | Reuse | Present | Simplified distant traffic, culled shop details, merged street meshes and vehicle reuse. | [scene.ts](../src/scene.ts), [avenue.ts](../src/avenue.ts), [bake.ts](../src/bake.ts), [models.ts](../src/models.ts) |
 | 391 | Textures over geometry | Present | Compressed models, WebP walls, cached sky illumination, fake light pools and quality-based shadow limits. | [assets.ts](../src/assets.ts), [sky.ts](../src/sky.ts), [places.ts](../src/places.ts), [pack.sh](../art/pack.sh) |
@@ -505,7 +505,7 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 | 401 | Load selected first | Present | Selecting a vehicle starts a shared load immediately. On the next visit its model loads first. On first use the two models load together. | [assets.ts](../src/assets.ts), [main.ts](../src/main.ts) |
 | 402 | Prefetch | Present | Vehicle priority, background crew loading, versioned asset cache and Auto, Speed and Detail options. | [assets.ts](../src/assets.ts), [main.ts](../src/main.ts), [cache-worker.js](../scripts/cache-worker.js), [controls.ts](../src/controls.ts) |
 | 403 | Asset cache | Present | Vehicle priority, background crew loading, versioned asset cache and Auto, Speed and Detail options. | [assets.ts](../src/assets.ts), [main.ts](../src/main.ts), [cache-worker.js](../scripts/cache-worker.js), [controls.ts](../src/controls.ts) |
-| 404 | Offline | Present | Vehicle priority, background crew loading, versioned asset cache and Auto, Speed and Detail options. | [assets.ts](../src/assets.ts), [main.ts](../src/main.ts), [cache-worker.js](../scripts/cache-worker.js), [controls.ts](../src/controls.ts) |
+| 404 | Offline | Present | Vehicle priority, background crew loading, versioned asset cache that resumes a cut-off download and takes a new release between drives and Auto, Speed and Detail options. | [assets.ts](../src/assets.ts), [main.ts](../src/main.ts), [cache-worker.js](../scripts/cache-worker.js), [controls.ts](../src/controls.ts) |
 | 405 | Graphics settings | Present | Vehicle priority, background crew loading, versioned asset cache and Auto, Speed and Detail options. | [assets.ts](../src/assets.ts), [main.ts](../src/main.ts), [cache-worker.js](../scripts/cache-worker.js), [controls.ts](../src/controls.ts) |
 
 ## Engineering · 406–423

@@ -1426,3 +1426,20 @@ button[data-tool]::before{content:attr(data-tool);padding-right:.38em}
 @keyframes route-bob{50%{transform:translateY(-4px)}}
 .on-road .trip-map span{margin:0}
 @media(max-width:420px){.on-road .chip{padding:6px 9px; font-size:16px}}
+
+/* Something is in the way. Easy to see out of the corner of an eye, and it does not rely on colour alone. */
+.goal[data-guide='⚠'] {
+  box-shadow: 0 0 0 4px #ffb300;
+}
+.goal:not(.says)[data-guide='⚠']::after {
+  content: '⚠️';
+  display: inline-block;
+  font-size: 1.35em;
+  line-height: 1;
+  animation: warn 0.45s ease-in-out infinite alternate;
+}
+@keyframes warn {
+  to {
+    transform: scale(1.25);
+  }
+}
