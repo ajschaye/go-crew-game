@@ -1,6 +1,6 @@
 # Go Crew!
 
-See the [Go Crew! 2 preview guide](docs/GO-CREW-2.md) for Crew Base, the new controls, local saves and device checks.
+See the [Go Crew! 2 family guide](docs/GO-CREW-2.md) for Crew Base, the new controls, local saves and device checks.
 
 A 3D web game for kids. Drive a fire truck through big-city streets, or fly a plane between airports. Tilt the
 device to steer, collect what you need, then help people at each stop.
@@ -20,7 +20,7 @@ npm ci
 npm run dev
 ```
 
-Use `npm run portable` to build a single file at `portable/Go-Crew-2.html`. This embeds game assets and skips service worker installation. Browsers may restrict motion or saving for files opened directly. The HTTPS preview is best for a tablet.
+Use `npm run portable` to build a single file at `portable/Go-Crew-2.html`. This embeds game assets and skips service worker installation. Browsers may restrict motion or saving for files opened directly. Use [the live game](https://go-crew-game.vercel.app/) for tilt controls on a tablet.
 
 Add `?debug` to the address to see the tilt readings and frame rate. On a computer, steer with the left and right arrow keys. Tilt needs a phone or tablet and an HTTPS address, so test it
 on the Vercel site.

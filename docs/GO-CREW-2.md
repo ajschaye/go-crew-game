@@ -1,8 +1,8 @@
 # Go Crew! 2 family guide
 
-The [live game](https://go-crew-game.vercel.app/) runs release `acf3f8c`. This guide covers the follow-up on the [development branch](https://github.com/ajschaye/go-crew-game/tree/go-crew-2). The [preview](https://go-crew-game-git-go-crew-2-ajschayes-projects.vercel.app/) may ask you to sign in. The single-file build opens offline on a computer and needs no account.
+[Play Go Crew!](https://go-crew-game.vercel.app/) on the same device and in the same browser you used before to keep your progress. The single-file build also works offline and needs no account.
 
-## New in this preview
+## New in Go Crew! 2
 
 - Pick either picture at the station. The crew prepares a hose and a bag while you choose.
 - Tap a route picture to start. During travel, the bottom strip shows the stops in order. Tap it to repeat the route. At a stop, use the yellow arrow or **Walk here** and tap the tool once you reach it.
@@ -71,7 +71,7 @@ Hold **Grown-ups** on the first screen. **More settings** includes touch-only st
 - Each website address has its own browser storage. A preview starts fresh. Progress on the live address stays there. The game reads earlier saves on the same address.
 - **Save backup** creates a local JSON file containing both pictures, settings, progress and game snapshots. **Restore backup** accepts this version's format and asks before replacing both slots. If saving the full album fails, the browser tries saving progress without pictures and displays a warning. Back up before closing the tab to keep those pictures. Keep that file private. Browser storage can be cleared by the operating system or private browsing.
 - Offline play uses the installed website cache. Open the game online and check for **Ready for offline play** in More settings before disconnecting. Close all windows using an older build to allow an update. If the browser removes the cache, reconnect once.
-- The original recordings are unchanged. This preview adds 116 English voice clips and 11 sound effects. Custom phrases can use a local English system voice. On devices without one, the new labels still appear. No accounts, microphone, camera, analytics or external speech service are needed.
+- The original recordings are unchanged. Go Crew! 2 adds 116 English voice clips and 11 sound effects. Custom phrases can use a local English system voice. On devices without one, the new labels still appear. No accounts, microphone, camera, analytics or external speech service are needed.
 
 ## Checking a release
 

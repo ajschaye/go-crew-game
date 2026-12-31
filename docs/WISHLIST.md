@@ -2,11 +2,11 @@
 
 The 435 numbered requests include **430 present**, **4 partial** and **1 requiring physical devices**. The 12 extras include **12 present** and **0 partial**. X1–X12 follow the order of the unnumbered extras.
 
-Present means a corresponding feature exists in the preview, including preserved features. Partial means the implementation or test covers only part of the request. Device check means hardware data is unavailable. These are code-review judgments. They do not certify visual quality, a tenfold improvement or a separate passing test for every row.
+Present means a corresponding feature exists in the game, including preserved features. Partial means the implementation or test covers only part of the request. Device check means hardware data is unavailable. These are code-review judgments. They do not certify visual quality, a tenfold improvement or a separate passing test for every row.
 
 The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so existing saves keep their original sequence. Both campaigns retain easy and hard modes. The extra vehicles share harbor courses. Preview and live addresses have independent browser storage.
 
-[Family guide](GO-CREW-2.md) · [Test methods](VERIFICATION.md) · [Automated checks](https://github.com/ajschaye/go-crew-game/actions?query=branch%3Ago-crew-2)
+[Family guide](GO-CREW-2.md) · [Test methods](VERIFICATION.md) · [Automated checks](https://github.com/ajschaye/go-crew-game/actions?query=branch%3Amain)
 
 ## Truck · 1–28
 

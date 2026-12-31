@@ -92,12 +92,23 @@ test('the child walks the firefighter by touch, and aims the water', async ({ pa
   await openLevel(page);
   await skipToStop(page);
   await press(page, 'Control Firefighter');
-  type Job = { x: number; mode: string; index: number; aim: object | null };
+  type Job = { x: number; time: number; moving: boolean; to: object | null; mode: string; index: number; aim: object | null };
   const job = () => page.evaluate(() => ({ ...(window as unknown as { job: () => Job }).job() }));
+  // Once the cab exit finishes, the route starts at the firefighter's boots.
+  // Aim across open pavement relative to the walker, who can be off-center.
+  await expect.poll(async () => (await job()).time).toBeGreaterThan(1.6);
   const before = await job();
   const { width, height } = page.viewportSize()!;
-  await page.touchscreen.tap(width * 0.7, height * 0.72);
+  const feet = await page.locator('.way-area polyline').evaluate((line) => {
+    const { x, y } = (line as SVGPolylineElement).points.getItem(0);
+    return { x, y };
+  });
+  const tapX = Math.min(width - 24, feet.x + height * 0.26);
+  const tapY = feet.y + height * 0.06;
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, [tapX, tapY] as const)).toBe('view');
+  await page.touchscreen.tap(tapX, tapY);
   await expect.poll(async () => (await job()).x - before.x).toBeGreaterThan(1);
+  await expect.poll(job).toMatchObject({ moving: false, to: null, mode: 'walk' });
   await page.evaluate(() => Object.assign((window as unknown as { job: () => Job }).job(), { index: 2, mode: 'spray' }));
   await page.mouse.move(width / 2, height / 2);
   await page.mouse.down();

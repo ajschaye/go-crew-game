@@ -1,6 +1,6 @@
-# Go Crew! preview verification
+# Go Crew! 2 verification
 
-## Production release
+## Earlier production release
 
 The production branch was fast-forwarded from `2fdace6` to `9eeb4b1`. [GitHub run 52868137383](https://github.com/ajschaye/go-crew-game/actions/runs/52868137383) passed. Vercel assigned [the public game](https://go-crew-game.vercel.app/) to deployment `dpl_H8STso1rZcq7gE7rR97UbdrjBYZd`. The JavaScript, stylesheet and service worker matched the release build.
 
@@ -8,13 +8,13 @@ For the save check, an isolated Chromium context first served the earlier releas
 
 ## Walking and camera update
 
-The public game moved to `7fc287d` for walking guidance and `acf3f8c` for aircraft framing. [Release checks](https://github.com/ajschaye/go-crew-game/actions/runs/52874787992) track the latest build. The public Vercel alias points to `dpl_3fT4hUX4taY4vj7WeWb1iYhww1VV`.
+The public game moved to `7fc287d` for walking guidance and `acf3f8c` for aircraft framing. The [original touch test](https://github.com/ajschaye/go-crew-game/actions/runs/52874787992) tapped a fixed screen position that moved closer to the firefighter after reframing. The revised test taps open ground relative to the firefighter’s feet, checks that the walk covers more than one unit and waits for the firefighter to stop before aiming the hose.
 
 The camera tests project the rim of every walking circle in both views at six phone and tablet sizes. They also check that the plane door stays below the top controls. Browser checks cover zoom during the stop, asking the arrow to walk to the car and return, and walking back from the far edge of the airport in portrait orientation. Recheck with the physical Safari toolbars on each device.
 
-## Follow-up branch
+## Go Crew! 2 checks
 
-These changes ship separately on `go-crew-2`. Check the individual commit in Actions for the status of the follow-up suite. The release runs above cover the production branch.
+Check [GitHub Actions](https://github.com/ajschaye/go-crew-game/actions?query=branch%3Amain) for the test results of each production commit.
 
 - `e2e/equipment.spec.ts` tests the truck, door, passenger, bandages, balcony, pump, hydrant, airport door and baggage equipment with touch input. The ladder test supplies the hose aim, and the pet and family tests start at their special steps.
 - `tests/followup.test.ts` checks the airport task matrix, traffic light release, audio locations, voice coverage and crowd movement.
@@ -25,7 +25,7 @@ These changes ship separately on `go-crew-2`. Check the individual commit in Act
 
 The family’s numbered plan and 12 extras are indexed in [the item review](WISHLIST.md). This page covers the nine original review concerns. Software browser results are separate from checks requiring a family device.
 
-| Family concern | What the preview includes | Evidence and remaining checks |
+| Family concern | What the game includes | Evidence and remaining checks |
 | --- | --- | --- |
 | Real device speed | Automatic resolution and shadow changes, Speed mode, smaller low-resolution sky maps, local frame report | `tests/preview.test.ts` checks frame calculations. Check sustained frame rate, battery and temperature on each physical device. |
 | Sound mix | Separate sliders, voice sample, four-second driving mix and quieter background under recorded dialogue | `e2e/home.spec.ts` checks recordings, mute and sample controls. Loudness and clarity still need listening on the family devices. |
