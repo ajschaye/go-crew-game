@@ -1,3 +1,4 @@
+import { Wayfinder } from './wayfinder.ts';
 import { matchingButtons } from './guidance.ts';
 import { carX } from './traffic.ts';
 import { action } from './controls.ts';
@@ -102,6 +103,21 @@ export class Play {
   private lives = h('output', { class: 'status lives' });
   private goal = h('output', { class: 'status goal' });
   private hud: HTMLElement;
+  private pointer = new Wayfinder(() => this.walkToCircle());
+  private zoom = h('button', { class: 'scene-zoom', label: 'Zoom out' }, h('span', {}), h('b', {}, 'Zoom out'));
+  private walkToCircle() {
+    const scene = this.arrival;
+    if (!scene?.active || scene.extra.waiting(scene.job) || scene.job.mode !== 'walk' || scene.isNear()) return;
+    const step = current(scene.job);
+    if (step && !step.aboard) scene.job.to = { ...step.at };
+  }
+  private updateZoom() {
+    const wide = !!this.arrival?.wide;
+    const name = wide ? 'Zoom in' : 'Zoom out';
+    this.zoom.setAttribute('aria-label', name);
+    this.zoom.classList.toggle('wide', wide);
+    this.zoom.lastElementChild!.textContent = name;
+  }
   private panel = h('div', { class: 'panel small' });
   private curtain = h('div', { class: 'curtain' });
   private task: HTMLElement;
@@ -123,10 +139,17 @@ export class Play {
     this.notice.onclick = () => {
       if (this.notice.textContent) radio(this.notice.textContent);
     };
+    this.zoom.type = 'button';
+    this.zoom.onclick = () => {
+      if (!this.arrival?.active) return;
+      this.arrival.wide = !this.arrival.wide;
+      this.updateZoom();
+      sounds.tap();
+    };
     this.hud = h(
       'div',
       { class: 'hud' },
-      this.lives,
+      h('div', { class: 'scene-info' }, this.lives, this.zoom),
       this.goal,
       button('Stop', () => this.pause(), { class: 'red' }),
     );
@@ -162,7 +185,18 @@ export class Play {
       if (this.arrival?.extra.waiting(this.arrival.job)) radio(this.goal.textContent ?? '');
       else if (step) void speak(step.word);
     });
-    o.ui.replaceChildren(this.curtain, this.ring, this.deck, this.controls, this.bubble, this.hud, this.task, this.notice, this.panel);
+    o.ui.replaceChildren(
+      this.curtain,
+      this.ring,
+      this.deck,
+      this.controls,
+      this.bubble,
+      this.pointer.layer,
+      this.hud,
+      this.task,
+      this.notice,
+      this.panel,
+    );
     // They are large, so they are fetched while the child is driving.
     void loadPeople().catch(() => {});
     this.say('');
@@ -300,6 +334,7 @@ export class Play {
       if (scene.active || (scene.job.mode === 'done' && this.panel.hidden))
         this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
       this.guide(elapsed);
+      scene.pointToCircle(this.pointer);
       this.showBubble(elapsed);
       this.showStick();
       return;
@@ -401,7 +436,20 @@ export class Play {
     const [w, high] = [bubble.offsetWidth, bubble.offsetHeight];
     const x = Math.min(innerWidth - w - 16, Math.max(16, head.x - w / 2));
     // Below the row at the top, and above the button at the bottom.
-    const y = Math.min(innerHeight - high - 120, Math.max(78, head.y - high - 18));
+    let y = Math.min(innerHeight - high - 120, Math.max(78, head.y - high - 18));
+    if (!this.pointer.layer.hidden) {
+      const arrow = this.pointer.button.getBoundingClientRect();
+      if (arrow.left < x + w + 8 && arrow.right > x - 8 && arrow.top < y + high + 18 && arrow.bottom > y - 8) {
+        const above = arrow.top - high - 22;
+        const below = arrow.bottom + 8;
+        if (above >= 76) y = above;
+        else if (below + high < innerHeight - 100) y = below;
+        else {
+          bubble.hidden = true;
+          return;
+        }
+      }
+    }
     bubble.style.transform = `translate(${x}px, ${y}px)`;
     bubble.style.setProperty('--tail', `${Math.min(w - 26, Math.max(26, head.x - x))}px`);
   }
@@ -484,6 +532,7 @@ export class Play {
       this.arrival = new Arrival(skin, kind, level, this.drive.leg >= this.drive.level.stops, this.drive.level.weather, canvas, {
         hard: mode === 'hard' && this.o.trip?.activity !== 'practice',
         thumb: settings.walk === 'thumb',
+        walkButton: this.pointer.button,
         activity: this.o.trip?.activity,
         season: this.o.trip?.season,
         leg: this.drive.leg,
@@ -519,6 +568,7 @@ export class Play {
     this.taskWord = '';
     this.idle = 0;
     this.goal.classList.add('says');
+    this.updateZoom();
   }
 
   /** Shows and says what to do next, and offers the button once the crew member stands at the marker. */
@@ -608,16 +658,7 @@ export class Play {
       this.task.hidden = !near && job.mode !== 'watch';
       if (!near && job.mode === 'walk' && !step.aboard) {
         this.task.hidden = false;
-        this.task.replaceChildren(
-          action(
-            'Walk here',
-            () => {
-              job.to = { ...step.at };
-            },
-            'chip',
-            '👣',
-          ),
-        );
+        this.task.replaceChildren(action('Walk here', () => this.walkToCircle(), 'chip', '👣'));
         this.say('');
       }
     }
@@ -756,6 +797,7 @@ export class Play {
 
   private stop(): void {
     this.run++;
+    this.pointer.hide();
     if (this.arrival) this.arrival.active = false;
     this.task.hidden = true;
     this.driving = false;

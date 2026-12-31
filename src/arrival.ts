@@ -1,3 +1,4 @@
+import type { Wayfinder } from './wayfinder.ts';
 import { RescueCamera } from './rescueCamera.ts';
 import { Airfield, DOOR } from './airfield.ts';
 import { flurry } from './district.ts';
@@ -12,7 +13,6 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   PerspectiveCamera,
   Plane,
   Raycaster,
@@ -21,7 +21,6 @@ import {
   Vector2,
   Vector3,
   type WebGLRenderer,
-  ConeGeometry,
   type Object3D,
 } from 'three';
 import type { PersonName } from './assets.ts';
@@ -74,6 +73,12 @@ export class Arrival {
   private level: number;
 
   bucketView = false;
+  wide = false;
+  pointToCircle(guide: Wayfinder) {
+    if (!this.active || this.extra.waiting(this.job)) return guide.hide();
+    this.camera.updateMatrixWorld();
+    guide.update(this.job, this.camera);
+  }
   /** Set while the child is in control. */
   active = false;
 
@@ -87,10 +92,18 @@ export class Arrival {
     {
       hard = false,
       thumb = false,
+      walkButton,
       activity,
       season,
       leg = 1,
-    }: { leg?: number; hard?: boolean; thumb?: boolean; season?: Trip['season']; activity?: Trip['activity'] } = {},
+    }: {
+      leg?: number;
+      hard?: boolean;
+      thumb?: boolean;
+      walkButton?: HTMLButtonElement;
+      season?: Trip['season'];
+      activity?: Trip['activity'];
+    } = {},
   ) {
     this.job = newJob(kind, level, last, hard);
     this.extra = new Assignment(this.scene, this.job, level, activity, leg, season);
@@ -130,34 +143,46 @@ export class Arrival {
       this.balcony = call.balcony;
     }
     this.help = partnerActions(this.scene, this.partner, this.ladder, this.updates);
-    this.listen();
+    this.listen(walkButton);
   }
 
-  private listen(): void {
+  private listen(walkButton?: HTMLButtonElement): void {
     const { signal } = this.stops;
     const { canvas } = this;
-    canvas.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (!this.active) return;
-        this.touching = e.pointerId;
-        if (this.thumb && this.job.mode !== 'spray') this.stick = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
-        else this.point(e);
-      },
-      { signal },
-    );
-    canvas.addEventListener(
-      'pointermove',
-      (e) => {
-        if (this.touching !== e.pointerId || !this.active) return;
-        const { stick } = this;
-        if (!stick) return this.point(e);
-        const [dx, dy] = [e.clientX - stick.x, e.clientY - stick.y];
-        const size = Math.max(STICK, Math.hypot(dx, dy));
-        Object.assign(stick, { dx: (dx / size) * STICK, dy: (dy / size) * STICK });
-      },
-      { signal },
-    );
+    let dragged = false;
+    const down = (e: PointerEvent) => {
+      if (!this.active) return;
+      this.touching = e.pointerId;
+      if (this.thumb && this.job.mode !== 'spray') {
+        dragged = false;
+        this.stick = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } else this.point(e);
+    };
+    const move = (e: PointerEvent) => {
+      if (this.touching !== e.pointerId || !this.active) return;
+      const { stick } = this;
+      if (!stick) return this.point(e);
+      const [dx, dy] = [e.clientX - stick.x, e.clientY - stick.y];
+      const distance = Math.hypot(dx, dy);
+      if (distance > STICK * 0.25) dragged = true;
+      const size = Math.max(STICK, distance);
+      Object.assign(stick, { dx: (dx / size) * STICK, dy: (dy / size) * STICK });
+    };
+    canvas.addEventListener('pointerdown', down, { signal });
+    canvas.addEventListener('pointermove', move, { signal });
+    // A thumb drag may start right on the arrow. Only a tap should start automatic walking.
+    if (this.thumb && walkButton) {
+      walkButton.addEventListener('pointerdown', down, { signal });
+      walkButton.addEventListener('pointermove', move, { signal });
+      walkButton.addEventListener(
+        'click',
+        (e) => {
+          if (dragged && e.detail > 0) e.stopImmediatePropagation();
+        },
+        { signal, capture: true },
+      );
+    }
     for (const type of ['pointerup', 'pointercancel'] as const)
       addEventListener(
         type,
@@ -303,11 +328,12 @@ export class Arrival {
     this.marker.visible = job.mode === 'walk' && !!step && !this.extra.waiting(job);
     if (step) this.marker.position.set(step.at.x, 0, step.at.z);
     const pulse = calm() ? 0 : Math.sin(seconds * 4);
-    this.marker.children[1]!.position.y = 2.5 + pulse * 0.22;
     this.marker.children[0]!.scale.setScalar(1 + pulse * 0.08);
   }
   frame(renderer: WebGLRenderer, seconds: number, dt: number, aspect: number): void {
     this.advance(seconds, dt);
+    const zoom = this.wide ? 0.74 : 1;
+    this.camera.zoom += (zoom - this.camera.zoom) * (calm() ? 1 : 1 - Math.exp(-dt * 12));
     this.framing.update(
       dt,
       aspect,
@@ -523,7 +549,7 @@ export class Arrival {
   }
 }
 
-/** A glowing ring on the ground with an arrow over it. */
+/** The matching arrow lives in the HUD so it can never be occluded. */
 function makeMarker(): Group {
   const bright = new MeshBasicMaterial({
     color: '#ffd21f',
@@ -541,9 +567,5 @@ function makeMarker(): Group {
   inner.material.opacity = 0.28;
   ring.add(outer, inner);
   ring.position.y = 0.16;
-  const arrow = new Mesh(
-    new ConeGeometry(0.3, 0.55, 20).rotateX(Math.PI),
-    new MeshStandardMaterial({ color: '#ffc400', emissive: '#ffb300', emissiveIntensity: 0.9, roughness: 0.4 }),
-  );
-  return new Group().add(ring, arrow);
+  return new Group().add(ring);
 }

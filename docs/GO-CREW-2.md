@@ -10,7 +10,11 @@ If the water keeps missing, an arrow marks a burning window. The first level is 
 
 Pick a picture and tap **Fire Truck** or **Airplane**. **Continue** starts the next open level. On a tablet, hold the screen in your normal playing position while the game sets straight ahead. Tilt sideways to steer. If tilt is unavailable, hold the left or right side of the picture instead.
 
-Tap **View** to look through the windscreen. At a stop, tap the ground or **Walk here**. When a button appears, tap it to do the job. Touch a burning window and keep your finger there until it goes out. A tap on a speech bubble repeats its line. **Fast forward** speeds up waits during a job. On the ladder, try **Bucket view**.
+Tap **View** to look through the windscreen. At a rescue or airport stop, a yellow arrow points to the next circle. If the circle is off screen, the arrow stays at the edge. Tap the arrow or **Walk here** to go straight there. You can also choose a path by tapping the ground. The arrow disappears when you’re close enough to do the job.
+
+For a better view, tap **Zoom out** (the magnifying glass with a minus sign) in the top left. Tap **Zoom in** to return. The wider view lasts through pauses and tool changes until the end of the stop. To try it straight away, pick a picture and choose **Crew Base → Practice → Hose**.
+
+When a button appears, tap it to do the job. Touch a burning window and keep your finger there until it goes out. A tap on a speech bubble repeats its line. **Fast forward** speeds up waits during a job. On the ladder, try **Bucket view**.
 
 The original picture slots, easy and hard progress, default three hits, adult controls and endless **Little kids** game remain. Little kids can tap for a horn or a chime and collect six balloons for a rainbow. Drive through balloons and stars or tap them on the screen. Try the horn near the waving cat.
 

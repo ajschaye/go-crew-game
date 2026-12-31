@@ -356,7 +356,7 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 | 282 | Pickup warning | Present | Next pickup direction, stop count and approach scene linked to the final pickup. | [play.ts](../src/play.ts), [drive.ts](../src/drive.ts), [scene.ts](../src/scene.ts) |
 | 283 | Route guidance | Partial | The HUD shows the next direction and stop count. There is no detailed route overview during travel. | [play.ts](../src/play.ts), [drive.ts](../src/drive.ts), [scene.ts](../src/scene.ts) |
 | 284 | Reveal emergency | Present | Next pickup direction, stop count and approach scene linked to the final pickup. | [play.ts](../src/play.ts), [drive.ts](../src/drive.ts), [scene.ts](../src/scene.ts) |
-| 285 | Help marker | Present | Next-action marker, one prompt, direct interaction at the target or Walk here. | [arrival.ts](../src/arrival.ts), [play.ts](../src/play.ts) |
+| 285 | Help marker | Present | At a rescue or airport, the arrow sits over the ring or points to it from the edge. Tap the arrow to walk. Zoom out for a wider view of the whole stop. | [wayfinder.ts](../src/wayfinder.ts), [arrival.ts](../src/arrival.ts), [play.ts](../src/play.ts), [upgrade.spec.ts](../e2e/upgrade.spec.ts) |
 | 286 | One instruction | Present | Next-action marker, one prompt, direct interaction at the target or Walk here. | [arrival.ts](../src/arrival.ts), [play.ts](../src/play.ts) |
 | 287 | Tap equipment | Partial | Tapping a generous area by the target works. Some controls still require the action button. | [arrival.ts](../src/arrival.ts), [play.ts](../src/play.ts) |
 | 288 | Demonstration | Partial | The partner points and demonstrates spraying. Other jobs rely on an animated hand or prompt. | [play.ts](../src/play.ts), [fireground.ts](../src/fireground.ts), [arrival.ts](../src/arrival.ts) |
@@ -471,7 +471,7 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 | 372 | Holding position | Present | Tilt dead zone, smoothing, grip measurement, recalibration, personal sensitivity and touch choice. | [steering.ts](../src/input/steering.ts), [tilt.ts](../src/input/tilt.ts), [controls.ts](../src/controls.ts), [base.ts](../src/base.ts) |
 | 373 | Touch fallback | Present | Tilt dead zone, smoothing, grip measurement, recalibration, personal sensitivity and touch choice. | [steering.ts](../src/input/steering.ts), [tilt.ts](../src/input/tilt.ts), [controls.ts](../src/controls.ts), [base.ts](../src/base.ts) |
 | 374 | Force touch | Present | Tilt dead zone, smoothing, grip measurement, recalibration, personal sensitivity and touch choice. | [steering.ts](../src/input/steering.ts), [tilt.ts](../src/input/tilt.ts), [controls.ts](../src/controls.ts), [base.ts](../src/base.ts) |
-| 375 | Tap targets | Present | Near-target snapping, equipment action, automatic Walk here and vehicle obstacles. | [arrival.ts](../src/arrival.ts), [job.ts](../src/job.ts), [play.ts](../src/play.ts) |
+| 375 | Tap targets | Present | Tap the ground, the yellow arrow or Walk here. Near the circle, tap the equipment or the action button. Ground taps and hose aim follow the camera zoom. | [arrival.ts](../src/arrival.ts), [job.ts](../src/job.ts), [play.ts](../src/play.ts), [wayfinder.ts](../src/wayfinder.ts) |
 | 376 | Tool and people selection | Present | Near-target snapping, equipment action, automatic Walk here and vehicle obstacles. | [arrival.ts](../src/arrival.ts), [job.ts](../src/job.ts), [play.ts](../src/play.ts) |
 | 377 | Obstacle paths | Present | Near-target snapping, equipment action, automatic Walk here and vehicle obstacles. | [arrival.ts](../src/arrival.ts), [job.ts](../src/job.ts), [play.ts](../src/play.ts) |
 | 378 | Reduced motion | Present | Motion and flash options, picture and shape cues, written prompts and replayable lines. | [crew.ts](../src/crew.ts), [controls.ts](../src/controls.ts), [play.ts](../src/play.ts) |
@@ -535,7 +535,7 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 
 | ID | Request | Status | Scope or remaining work | Source |
 |---|---|---|---|---|
-| 424 | CI | Present | GitHub run 52863820941 passed on the preview branch with Chromium and a WebKit subset. Check Actions for subsequent revisions. | [ci.yml](../.github/workflows/ci.yml) |
+| 424 | CI | Present | GitHub run 52866118332 passed on the preview branch with Chromium and a WebKit subset. Check Actions for subsequent revisions. | [ci.yml](../.github/workflows/ci.yml) |
 | 425 | Original tests | Present | Existing rule tests plus campaign, steering, traffic and separate hard-mode checks. | [drive.test.ts](../tests/drive.test.ts), [street.test.ts](../tests/street.test.ts), [job.test.ts](../tests/job.test.ts), [upgrade.test.ts](../tests/upgrade.test.ts) |
 | 426 | Level solvability | Present | Existing rule tests plus campaign, steering, traffic and separate hard-mode checks. | [drive.test.ts](../tests/drive.test.ts), [street.test.ts](../tests/street.test.ts), [job.test.ts](../tests/job.test.ts), [upgrade.test.ts](../tests/upgrade.test.ts) |
 | 427 | Steering required | Present | Existing rule tests plus campaign, steering, traffic and separate hard-mode checks. | [drive.test.ts](../tests/drive.test.ts), [street.test.ts](../tests/street.test.ts), [job.test.ts](../tests/job.test.ts), [upgrade.test.ts](../tests/upgrade.test.ts) |
@@ -544,7 +544,7 @@ The bakery opens the truck campaign. Crash and ladder remain in slots 2 and 3 so
 | 430 | Screenshot comparisons | Partial | Pixel comparisons cover two map illustrations. Live 3D scenes still lack stable image baselines. | [upgrade.spec.ts](../e2e/upgrade.spec.ts) |
 | 431 | WebKit | Present | Playwright WebKit on Linux runs representative flows with touch and synthetic motion. Physical Safari testing is separate. | [playwright.config.ts](../playwright.config.ts), [ci.yml](../.github/workflows/ci.yml) |
 | 432 | Screen dimensions | Present | Chromium and WebKit with simulated device sizes, synthetic tilt and touch. | [playwright.config.ts](../playwright.config.ts), [home.spec.ts](../e2e/home.spec.ts), [upgrade.spec.ts](../e2e/upgrade.spec.ts) |
-| 433 | Memory soak | Partial | Three accelerated drives check resource counts. This does not measure hours of play, device heat or native heap growth. | [upgrade.spec.ts](../e2e/upgrade.spec.ts) |
+| 433 | Memory soak | Partial | Three accelerated drives check graphics resources. A separate 12-trip run lasted 8.69 minutes. Extended play, device temperature and native graphics memory still need checking. | [upgrade.spec.ts](../e2e/upgrade.spec.ts), [VERIFICATION.md](../docs/VERIFICATION.md) |
 | 434 | Audio balance | Partial | Web Audio tests cover gain levels and voice ducking. Listening on both devices is still needed. | [upgrade.spec.ts](../e2e/upgrade.spec.ts) |
 | 435 | Save across deploys | Partial | An older cache and two saved profiles survived a simulated update. The live version was left in place. | [upgrade.spec.ts](../e2e/upgrade.spec.ts), [storage.spec.ts](../e2e/storage.spec.ts) |
 

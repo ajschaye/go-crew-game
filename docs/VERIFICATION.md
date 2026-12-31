@@ -14,6 +14,14 @@ The family’s numbered plan and 12 extras are indexed in [the item review](WISH
 | Lost progress | Backup and restore for both picture slots, validation, warnings, smaller progress-only save on quota errors | `tests/save.test.ts`, `tests/preview.test.ts` and `e2e/storage.spec.ts` cover migration, rejected files, quota errors and restore. Different origins do not synchronize. |
 | Accessibility | Touch steering, tilt check, motion and flashing controls, shape cues, repeated instructions, direct balloon taps and balloon assist | `e2e/tilt.spec.ts`, `e2e/home.spec.ts` and `e2e/patrol.spec.ts` cover simulated steering, input and shape choices. Child usability and assistive technology checks on real devices remain open. |
 
+## Finding the next circle
+
+Open **Crew Base → Practice → Hose**. The arrow follows the current ring and stays clear of the action row. Tap the magnifying glass in the upper left, pause and resume, and use the arrow to reach the truck. After picking up the hose the arrow changes sides. Try **Practice → Bags** on a narrow screen and walk away from the aircraft. The arrow will point back from the screen edge. The positioning rules are in `tests/wayfinder.test.ts`. The landscape and portrait touch scenarios are in `e2e/upgrade.spec.ts`.
+
+## Repeated trips
+
+On preview commit `18ba302`, one Chromium tab alternated six truck and six airplane free rides over 8.69 minutes. Each ran for at least 40 seconds, advancing the route by an extra four meters per animation frame. No page errors were observed. After returning to Crew Base and requesting garbage collection, the JavaScript heap was 11.28 MiB on the first cycle, peaked at 11.86 MiB and ended at 11.83 MiB. This was software rendering at reduced resolution and frequency. The test cannot rule out slower leaks, track native graphics memory or predict battery life.
+
 ## Where to try the additions
 
 - **Crew Base → Rescue boat** or **Helicopter** starts the three-raft lesson. Finish it to choose the next route. Each vehicle has its own record for each picture and difficulty.

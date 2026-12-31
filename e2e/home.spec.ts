@@ -192,6 +192,10 @@ test('a child can walk with a thumb instead of tapping', async ({ page }) => {
   await expect(page.locator('.stick')).toBeVisible();
   await page.mouse.up();
   await expect(page.locator('.stick')).toBeHidden();
+  // Releasing a drag across the arrow must leave the choice of direction to the child.
+  expect(await page.evaluate(() => (window as unknown as { job: () => { to: unknown } }).job().to)).toBeNull();
+  await press(page, 'Walk to the yellow circle');
+  await expect(page.getByRole('button', { name: 'Open the truck' })).toBeVisible();
 });
 
 test('a locked level does not start', async ({ page }) => {

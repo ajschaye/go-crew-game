@@ -553,7 +553,7 @@ button:hover:not(:disabled) {
 button:disabled {
   cursor: default;
 }
-button:not(.words, .half, .bubble) {
+button:not(.words, .half, .bubble, .way-arrow) {
   box-shadow:
     0 4px 0 #13274733,
     0 7px 14px #0619321a;
@@ -1281,3 +1281,88 @@ html[data-offline='ready'] .advanced:after {
 }
 .notice:not([hidden]) {pointer-events:auto;cursor:pointer}
 .at-stop:has(.goal.says) .notice {pointer-events:none}
+
+/* Leave the safe edges, task row, and pause button accessible in either orientation. */
+.way-area {
+  position: fixed;
+  inset: calc(107px + env(safe-area-inset-top)) calc(44px + env(safe-area-inset-right))
+    calc(118px + env(safe-area-inset-bottom)) calc(44px + env(safe-area-inset-left));
+  pointer-events: none;
+  z-index: 3;
+}
+button.way-arrow {
+  touch-action: none;
+  transition: none;
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: clamp(54px, 9vmin, 74px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 3px #091d3799);
+}
+.way-arrow span, .way-arrow span::before, .way-arrow span::after {
+  pointer-events:none;
+  display: block;
+  position: absolute;
+  inset: 0;
+  content: '';
+  clip-path: polygon(2% 29%, 46% 29%, 46% 4%, 100% 50%, 46% 96%, 46% 71%, 2% 71%);
+  background: #0a2445;
+}
+.way-arrow span::before { inset: 6%; background: #fff; }
+.way-arrow span::after { inset: 12%; background: linear-gradient(#ffed69, #ffcc09 56%, #f59b10); }
+.way-arrow:active span::after { background: #fff188; }
+.scene-info, button.scene-zoom { display:flex; align-items:center; gap:8px; }
+button.scene-zoom {
+  display:none;
+  background:#0b2343ed;
+  color:white;
+  padding:8px 13px;
+  min-width:50px;
+  border-radius:15px;
+  font-size:16px;
+  justify-content:center;
+}
+.at-stop button.scene-zoom {display:flex}
+.scene-zoom span {
+  position:relative;
+  width:21px;
+  height:21px;
+  border:3px solid currentColor;
+  border-radius:50%;
+  margin:0 5px 4px 0;
+}
+.scene-zoom span::after {
+  content:'';
+  position:absolute;
+  width:11px;
+  height:4px;
+  border-radius:2px;
+  background:white;
+  transform:rotate(45deg);
+  top:16px;
+  left:12px;
+}
+.scene-zoom span::before {
+  content:'';
+  position:absolute;
+  inset:2px;
+  background:linear-gradient(#ffd432,#ffd432) center/100% 3px no-repeat;
+}
+.scene-zoom.wide span::before {
+  background:linear-gradient(#ffd432,#ffd432) center/100% 3px no-repeat,linear-gradient(#ffd432,#ffd432) center/3px 100% no-repeat;
+}
+@media(max-width:780px) {
+  button.scene-zoom b {display:none}
+  .at-stop .goal.says {font-size:clamp(15px,3.4vw,19px); white-space:normal}
+}
+@media(max-width:515px) {
+  .at-stop .scene-info .lives {display:none}
+  .at-stop .hud > button {padding:6px 12px}
+}
+@media(max-height:360px) {
+  .way-area {top:94px; bottom:100px}
+}

@@ -172,3 +172,51 @@ test('repeated drives reuse graphics resources over a long route', async ({ page
   expect(peaks[0]).toBeGreaterThan(1);
   expect(peaks[2]).toBeLessThan(peaks[0]! * 1.18);
 });
+
+test('yellow circle arrow guides a walk and zoom stays through the stop', async ({ page: p }) => {
+  await p.setViewportSize({ width: 844, height: 390 });
+  await start(p);
+  for (const n of ['Crew Base', 'Practice', 'Hose', 'Control Firefighter']) await tap(p, n);
+  const arrow = p.getByRole('button', { name: 'Walk to the yellow circle' });
+  await expect(arrow).toBeVisible();
+  const center = () => arrow.evaluate((el) => el.getBoundingClientRect().left);
+  const x = await center();
+  await tap(p, 'Zoom out');
+  await expect.poll(async () => Math.abs((await center()) - x)).toBeGreaterThan(5);
+  await tap(p, 'Stop');
+  await expect(arrow).toBeHidden();
+  await tap(p, 'Go!');
+  await expect(p.getByRole('button', { name: 'Zoom in' })).toBeVisible();
+  await arrow.tap();
+  await expect(p.getByRole('button', { name: 'Open the truck' })).toBeVisible();
+  await expect(arrow).toBeHidden();
+  await tap(p, 'Open the truck');
+  await tap(p, 'Get the hose');
+  await expect(arrow).toBeVisible();
+  await tap(p, 'Walk here');
+  await tap(p, 'Spray the fire');
+  await expect(arrow).toBeHidden();
+  await tap(p, 'Zoom in');
+  await expect(p.getByRole('button', { name: 'Zoom out' })).toBeVisible();
+});
+
+test('airport yellow circle stays reachable at the screen edge on a portrait phone', async ({ page: p }) => {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await start(p);
+  for (const n of ['Crew Base', 'Practice', 'Bags', 'Control Crew']) await tap(p, n);
+  const arrow = p.getByRole('button', { name: 'Walk to the yellow circle' });
+  await expect(arrow).toBeVisible();
+  // Start at the far end of the apron so the destination is outside the view.
+  await p.evaluate(() => Object.assign((window as unknown as { job: () => { x: number; z: number } }).job(), { x: 1, z: 6 }));
+  await expect.poll(() => arrow.evaluate((el) => el.getBoundingClientRect().left)).toBeLessThan(24);
+  await expect
+    .poll(() => arrow.evaluate((el) => new DOMMatrix(getComputedStyle(el.firstElementChild!).transform).a < -0.98))
+    .toBeTruthy();
+  const box = await arrow.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.y).toBeGreaterThan(60);
+  expect(box!.y + box!.height).toBeLessThan(760);
+  await arrow.tap();
+  await expect(p.getByRole('button', { name: 'Open the door' })).toBeVisible();
+  await expect(arrow).toBeHidden();
+});
