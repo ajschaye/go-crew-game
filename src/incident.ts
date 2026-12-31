@@ -63,7 +63,7 @@ export function legs(scene: Scene, job: Job) {
   };
 }
 
-export function dent(car: Group) {
+export function dent(car: Group, impact = 0.2, force = 1) {
   car.traverse((o) => {
     if (!(o instanceof Mesh)) return;
     o.geometry = o.geometry.clone();
@@ -72,8 +72,14 @@ export function dent(car: Group) {
       const x = pos.getX(i),
         z = pos.getZ(i),
         y = pos.getY(i);
-      const depth = Math.max(0, -z - 1.4) * Math.max(0, 1 - Math.abs(x - 0.2) * 0.75);
-      pos.setXYZ(i, x, y + depth * (0.08 + 0.1 * Math.cos(z * 17)), z + depth * 0.46);
+      const depth = Math.max(0, -z - 1.34) * Math.max(0, 1 - Math.abs(x - impact) * 0.74) * force;
+      const fold = Math.sin(19 * x + 6 * z) * 0.062;
+      pos.setXYZ(
+        i,
+        x + depth * (fold - impact * 0.13),
+        y + depth * (0.13 + 0.15 * Math.cos(z * 17) + fold),
+        z + depth * (0.44 + fold),
+      );
     }
     o.geometry.computeVertexNormals();
   });

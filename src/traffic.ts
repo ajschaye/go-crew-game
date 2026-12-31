@@ -34,9 +34,23 @@ export type Tank = { id: number; x: number; at: number; got: boolean };
 /** `lane` is the one kept open. */
 export type Row = { meet: number; lane: number };
 
+/** A red signal can hold a through car until the emergency priority phase.
+ * By the last 27 m the original meeting distance and guaranteed gap are restored. */
+export function signalDelay(c: Car, distance: number) {
+  if (c.airborne || c.kind !== 'slow' || !c.pace) return 0;
+  const stopLine = Math.round((c.meet + BEHIND) / 66) * 66 - BEHIND;
+  const release = stopLine - 52;
+  const atGreen = c.meet - (c.meet - release) * c.pace;
+  const wait = atGreen - stopLine + 2.8;
+  if (wait <= 0 || wait > 11 || distance > release + 25) return 0;
+  const ahead = distance - release;
+  if (ahead < 0) return Math.max(0, wait + ahead * c.pace);
+  const t = ahead / 25;
+  return wait * (1 - t * t * (3 - 2 * t));
+}
 export function carAt(c: Car, distance: number): number {
   const at = c.meet - (c.meet - distance) * c.pace;
-  if (c.kind !== 'pull' || c.airborne) return at;
+  if (c.kind !== 'pull' || c.airborne) return at - signalDelay(c, distance);
   // Work backwards from the planned meeting point. Brake along the curb
   // after changing lanes. Reach zero speed without reversing or overshooting.
   const span = Math.min(18, c.meet - c.turnEnd);

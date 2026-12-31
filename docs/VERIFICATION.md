@@ -1,5 +1,21 @@
 # Go Crew! preview verification
 
+## Production release
+
+The production branch was fast-forwarded from `2fdace6` to `9eeb4b1`. [GitHub run 52868137383](https://github.com/ajschaye/go-crew-game/actions/runs/52868137383) passed. Vercel assigned [the public game](https://go-crew-game.vercel.app/) to deployment `dpl_H8STso1rZcq7gE7rR97UbdrjBYZd`. The JavaScript, stylesheet and service worker matched the release build.
+
+For the save check, an isolated Chromium context first served the earlier release files on the production origin and seeded two synthetic version 3 profiles. With interception removed, the browser loaded the public release. The saved Easy and Hard progress, yellow arrow, wider camera and hose interaction were checked there. This did not touch the family’s browser data.
+
+## Follow-up branch
+
+These changes ship separately on `go-crew-2`. Check the individual commit in Actions for the status of the follow-up suite. The release run above covers only the version on main.
+
+- `tests/followup.test.ts` checks the airport task matrix, traffic light release, audio locations, voice coverage and crowd movement.
+- `e2e/upgrade.spec.ts` checks the gear room, terminal, cabin, replay controls, late airport signals, advanced fire checks, and map and equipment bay pixels. Set `VERIFY_FILM=1` in Chromium to require a working media encoder during the replay check.
+- With a local build running on port 4173, `node scripts/soak.mjs trip-report.csv` checks 12 alternating trips. Set `CREW_SOAK_SECONDS` and `CREW_SOAK_CYCLES` to change the session. Reports include JavaScript heap after explicit garbage collection, graphics resource peaks and page errors. The reduced-resolution software renderer cannot establish real-device frame rates.
+- On each physical device, check the diagnostics for each phase, repeat in both orientations with Safari toolbars visible, and compare the voice to the engine, pump and siren through the speakers.
+
+
 The family’s numbered plan and 12 extras are indexed in [the item review](WISHLIST.md). This page covers the nine original review concerns. Software browser results are separate from checks requiring a family device.
 
 | Family concern | What the preview includes | Evidence and remaining checks |

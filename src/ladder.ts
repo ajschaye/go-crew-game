@@ -101,7 +101,7 @@ export class Ladder {
   }
 
   /** Where somebody in the bucket stands. `side` goes from -1 to 1. */
-  standAt(side: number): Vector3 {
-    return this.bucket.localToWorld(new Vector3(side * 0.36, 0.05, 0));
+  standAt(side: number, target = new Vector3()): Vector3 {
+    return this.bucket.localToWorld(target.set(side * 0.36, 0.05, 0));
   }
 }

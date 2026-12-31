@@ -1,5 +1,6 @@
-import { Vector3, type Scene } from 'three';
+import { Group, Vector3, type Scene } from 'three';
 import { BUCKET, type Spot, type Step } from './job.ts';
+import { cylinder, gold, silver, navy } from './depot.ts';
 import { firstAidBag } from './gear.ts';
 import type { Ladder } from './ladder.ts';
 import type { Person } from './person.ts';
@@ -31,6 +32,8 @@ export function partnerActions(
         break;
       case 'hose':
         to([{ x: -9.9, z: 0.9 }, PUMP], 'use', up);
+        couple();
+
         break;
       case 'spray':
         to(
@@ -86,6 +89,30 @@ export function partnerActions(
     }
   }
 
+  function couple() {
+    const sleeve = new Group(),
+      start = new Vector3(),
+      socket = new Vector3(-9.2, 0.98, -0.92),
+      support = new Vector3();
+    sleeve.add(cylinder(gold, 0.093, 0.23, 0, 0, 0), cylinder(silver, 0.102, 0.068, 0, 0.085, 0));
+    for (let k = 0; k < 4; k++) sleeve.add(cylinder(navy, 0.026, 0.1, 0.09 * Math.sin(k * 1.57), 0, 0.09 * Math.cos(k * 1.57)));
+    sleeve.visible = false;
+    scene.add(sleeve);
+    let progress = 0;
+    updates.push((_, dt) => {
+      if (progress === 1 || partner.path.length) return;
+      if (!progress) {
+        if (Math.hypot(partner.position.x - PUMP.x, partner.position.z - PUMP.z) > 0.67) return;
+        partner.hand('L').getWorldPosition(start);
+        sleeve.visible = true;
+      }
+      progress = Math.min(1, progress + dt * 1.3);
+      sleeve.rotation.set(Math.PI / 2, progress * Math.PI, 0);
+      sleeve.position.lerpVectors(start, socket, Math.min(1, progress * 1.6));
+      partner.reachFor('L', sleeve.position);
+      partner.reachFor('R', support.copy(sleeve.position).addScalar(-0.083));
+    });
+  }
   function bringCones(): void {
     partner.go([...CONES.map(([x, z]) => ({ x: x - 0.4, z: z + 0.6 })), { x: 5.4, z: -0.4 }], 'idle', -2.6);
     CONES.forEach(([x, z], n) => {

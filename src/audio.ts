@@ -1,11 +1,70 @@
 import { prefs } from './crew.ts';
 /** The recorded voices, the music, and sounds made in code. */
-import { clipName, type Phrase, PHRASES } from './phrases.ts';
+import { clipName, type Phrase, PHRASES, RADIO } from './phrases.ts';
 
 let on = true;
 let context: AudioContext | undefined;
 let speaking: AudioBufferSourceNode | undefined;
+let started = 0;
+let waveform: Float32Array | undefined;
+/** Sample the local voice buffer, never a microphone. The jaw follows voiced syllables. */
+export function voiceOpening() {
+  const data = speaking?.buffer;
+  if (!data || !context || !on) return;
+  const i = Math.floor((context.currentTime - started) * data.sampleRate);
+  if (i < 0 || i >= data.length) return;
+  const channel = waveform;
+  if (!channel) return;
+  let total = 0;
+  for (let p = i; p < Math.min(data.length, i + 768); p += 12) total += Math.abs(channel[p]!);
+  return Math.min(1, total * 0.36);
+}
 let latest: Phrase | undefined;
+// Short, original effects remain independent of the stored music and dialogue.
+// They use the same speech-ducking bus as the engine and stop on scene changes.
+const cues = ['diesel', 'brakes', 'rotor', 'yelp', 'hoist', 'pump', 'fire', 'cut', 'jet', 'flaps', 'cart'] as const;
+type Cue = (typeof cues)[number];
+const layers = new Map<Cue, AudioBuffer>();
+const playingCues = new Map<Cue, AudioBufferSourceNode>();
+const warming = new Set<Cue>();
+function preloadCues() {
+  for (const name of cues) {
+    if (layers.has(name) || warming.has(name)) continue;
+    warming.add(name);
+    void fetch(`/effects/${name}.mp3`)
+      .then(async (response) => {
+        if (response.ok) layers.set(name, await ready().decodeAudioData(await response.arrayBuffer()));
+      })
+      .catch(() => {})
+      .finally(() => warming.delete(name));
+  }
+}
+function cue(name: Cue, level: number, pan = 0, rate = 1) {
+  const buffer = layers.get(name);
+  const gain = level * (name === 'rotor' || name === 'yelp' ? prefs.siren : prefs.effects);
+  if (!buffer || !on || !gain || document.hidden || playingCues.has(name)) return;
+  const ctx = ready();
+  const source = new AudioBufferSourceNode(ctx, { buffer, playbackRate: rate });
+  const volume = new GainNode(ctx, { gain });
+  source.connect(volume);
+  if (typeof StereoPannerNode !== 'undefined')
+    volume.connect(new StereoPannerNode(ctx, { pan: Math.max(-1, Math.min(1, pan)) })).connect(bed(ctx));
+  else volume.connect(bed(ctx));
+  playingCues.set(name, source);
+  source.onended = () => {
+    if (playingCues.get(name) === source) playingCues.delete(name);
+    source.disconnect();
+    volume.disconnect();
+  };
+  source.start();
+}
+function stopCue(name: Cue) {
+  const source = playingCues.get(name);
+  if (source) {
+    playingCues.delete(name);
+    source.stop();
+  }
+}
 const clips = new Map<Phrase, Promise<AudioBuffer | null>>();
 
 function ready(): AudioContext {
@@ -32,10 +91,11 @@ function clip(phrase: Phrase): Promise<AudioBuffer | null> {
   return found;
 }
 
-/** Fetches every clip after the first tap, so later words come at once. */
+/** Warm common prompts after the first tap. Destination lines decode only when used. */
 export function loadVoice(): void {
   ready();
-  for (const phrase of PHRASES) void clip(phrase);
+  preloadCues();
+  for (const phrase of PHRASES) if (!Object.hasOwn(RADIO, phrase)) void clip(phrase);
 }
 
 export function setSound(value: boolean): void {
@@ -67,6 +127,8 @@ export async function speak(phrase: Phrase): Promise<number> {
   speaking?.stop();
   speaking = new AudioBufferSourceNode(ctx, { buffer: sound });
   speaking.connect(new GainNode(ctx, { gain: prefs.voice })).connect(ctx.destination);
+  started = ctx.currentTime;
+  waveform = sound.getChannelData(0);
   speaking.start();
   // Everything else steps back while somebody talks.
   const { gain } = bed(ctx);
@@ -249,6 +311,21 @@ export type Ambience = {
 export function ambience(now: Ambience, seconds: number): void {
   if (!on) return;
   music(now.tune);
+  const active = now.engine;
+  if (active?.kind === 'truck' && (active.loud ?? 1) > 0) {
+    cue('diesel', 0.22 * (active.loud ?? 1), -0.12, 0.83 + active.speed * 0.41);
+    playingCues.get('diesel')?.playbackRate.setTargetAtTime(0.83 + active.speed * 0.41, context!.currentTime, 0.13);
+  } else stopCue('diesel');
+  if (now.siren && prefs.siren) {
+    if (!playingCues.has('rotor') && !playingCues.has('yelp')) {
+      const variant = seconds % 18 > 12 ? 'yelp' : 'rotor';
+      cue(variant, now.siren * 0.13, now.enclosed ? 0.21 : 0);
+    }
+  } else {
+    stopCue('rotor');
+    stopCue('yelp');
+  }
+  if (active?.kind !== 'plane') stopCue('jet');
   motor('siren', (now.siren ?? 0) * 0.07 * prefs.siren, Number(!!now.enclosed), seconds);
   for (const kind of ['truck', 'plane', 'boat', 'helicopter'] as const) {
     const engine = now.engine?.kind === kind ? now.engine : null;
@@ -258,6 +335,7 @@ export function ambience(now: Ambience, seconds: number): void {
 
 /** Ends the music, the siren and the engines. */
 export function quiet(): void {
+  for (const name of playingCues.keys()) stopCue(name);
   music(null);
   for (const { volume } of motors.values()) volume.gain.setTargetAtTime(0, context!.currentTime, 0.1);
 }
@@ -307,6 +385,7 @@ function hiss(length: number, pitch: number, loud: number, pan = 0): void {
 export const sounds = {
   sizzle: (side: number) => hiss(0.48, 4100, 0.088, side),
   crackle: (heat: number) => {
+    if (heat > 0.1) cue('fire', heat * 0.19, 0.25);
     hiss(0.78, 310, 0.14 * heat, 0.27);
     hiss(0.046, 1800 + Math.random() * 1600, 0.051 * heat, Math.random() - 0.5);
   },
@@ -329,19 +408,31 @@ export const sounds = {
     note(860, 0, 0.32, 'sine', 0.062);
     note(680, 0.26, 0.31, 'sine', 0.068);
   },
+  hydraulics: (side: number) => cue('hoist', 0.26, side),
+  pumping: () => cue('pump', 0.18, -0.44),
+  rollingCart: () => cue('cart', 0.22, -0.29),
+  flaps: () => {
+    cue('flaps', 0.28, 0.35);
+    hiss(0.8, 355, 0.073, 0.22);
+    note(216, 0.15, 0.53, 'triangle', 0.024, 147);
+  },
   pump: () => {
+    cue('pump', 0.25, -0.4);
     note(60, 0, 1.1, 'sawtooth', 0.042, 185);
     hiss(0.82, 485, 0.089);
   },
   conveyor: () => {
+    cue('cart', 0.27, -0.53);
     hiss(0.72, 290, 0.072, -0.45);
     note(165, 0, 0.55, 'triangle', 0.05, 123);
   },
+  takeoff: () => cue('jet', 0.37, 0.17),
   start: () => {
     note(55, 0, 1.5, 'triangle', 0.15, 295);
     hiss(1.3, 440, 0.12);
   },
   brake: () => {
+    cue('brakes', 0.36, 0.26);
     hiss(0.68, 1700, 0.15);
     note(92, 0, 0.45, 'triangle', 0.11, 36);
   },
@@ -364,13 +455,29 @@ export const sounds = {
   pop: () => note(380, 0, 0.09, 'sine', 0.22, 1300),
   sparkle: () => [784, 988, 1175, 1319, 1568].forEach((pitch, i) => note(pitch, i * 0.08, 0.5, 'sine', 0.08)),
   water: () => hiss(0.3, 2600, 0.035),
-  cut: () => note(170 + Math.random() * 40, 0, 0.2, 'sawtooth', 0.035, 120),
+  cut: () => {
+    cue('cut', 0.23, 0.25);
+    note(170 + Math.random() * 40, 0, 0.2, 'sawtooth', 0.035, 120);
+  },
   chime: () => [784, 622].forEach((pitch, i) => note(pitch, i * 0.35, 0.8, 'sine', 0.1)),
 };
 
-/** Prefer installed voices for new, variable mission names. No microphone or online speech service. */
+/** Prefer bundled recordings. Custom text uses local synthesis if available. */
 export function radio(words: string) {
-  if (!on || !prefs.voice || !('speechSynthesis' in window)) return;
+  if (!on || !prefs.voice) return;
+  // Pictograms and counters remain visible while speech uses the recorded words.
+  const label = words.replace(/[^a-zA-Z0-9 .!?’]/gu, '').trim();
+  if (!Object.hasOwn(RADIO, words)) {
+    if (Object.hasOwn(RADIO, label)) words = label;
+    else if (label.startsWith('Guide left')) words = 'Guide left';
+    else if (['Return', 'Pack', 'Load', 'Find', 'Help'].includes(label)) words = 'Match the picture on the cart.';
+    else if (label.startsWith('Find all three')) words = 'Find all three';
+  }
+  if (Object.hasOwn(RADIO, words)) {
+    void speak(words as keyof typeof RADIO);
+    return;
+  }
+  if (!('speechSynthesis' in window)) return;
   const voice = speechSynthesis.getVoices().find((v) => v.localService && v.lang.startsWith('en'));
   if (!voice) return;
   latest = undefined;

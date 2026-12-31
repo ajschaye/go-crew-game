@@ -1,6 +1,6 @@
 import { SpotLight } from 'three';
 import { bends, goods, signals } from './avenue.ts';
-import { instruments, taxiPath } from './vehicles.ts';
+import { instruments, taxiPath, tug } from './vehicles.ts';
 import { engineHouse, wetRoad } from './dispatch.ts';
 import { runningGear } from './motion.ts';
 import { bus, flurry, pickupRing } from './district.ts';
@@ -52,6 +52,7 @@ export class DriveView {
   private rainTrail?: ReturnType<typeof wetRoad>;
   private scene = new Scene();
   private camera = new PerspectiveCamera(58, 1, 0.1, 300);
+  private tractor?: ReturnType<typeof tug>;
   private bend?: ReturnType<typeof bends>;
   private indicators = new WeakMap<Group, ReturnType<typeof signals>>();
   private follow = 0;
@@ -116,6 +117,7 @@ export class DriveView {
     if (skin === 'truck' && !little && !trip) this.bay = engineHouse(this.scene);
     if (skin === 'truck' && weather === 'rain') this.rainTrail = wetRoad(this.scene);
     if (skin === 'plane' && !little) {
+      this.tractor = tug(this.scene);
       const strip = STOP_PLACES.airport(weather);
       this.runway = strip.group;
       this.groundTraffic = strip.update;
@@ -125,7 +127,7 @@ export class DriveView {
     lightUp(this.scene, weather, { side: 20, ahead: 42, behind: 14 }, this.far);
     this.scene.add(this.vehicle, ...this.place.pieces);
     if (skin === 'truck' && levelNumber >= 3) {
-      const bend = (this.bend = bends());
+      const bend = (this.bend = bends(levelNumber));
       this.place.pieces.forEach(bend.add);
     }
     if ((weather === 'night' || weather === 'dusk' || weather === 'rain') && LOOKS[skin].headlights) {
@@ -145,7 +147,7 @@ export class DriveView {
     const x = d.x * look.spread;
     this.bay?.(d);
     this.bend?.update(d.distance);
-    this.rainTrail?.(d, seconds);
+
     this.vehicle.position.x = x;
     const dt = Math.min(0.15, Math.max(0, seconds - this.drawn));
     // Blinking says that nothing can hit the vehicle for a moment.
@@ -166,14 +168,28 @@ export class DriveView {
       d.stopAt !== null ? d.stopAt - d.distance + 2 : this.runway ? Math.max(0, (legDistance - 14) * 1.73 + 12) : 1000,
     );
     if (this.runway) {
-      this.runway.position.set(0, -height, d.distance);
-      this.runway.visible = d.distance < 72;
+      this.runway.position.set(0, -height, legDistance);
+      this.runway.visible = legDistance < 72 && !this.stop;
       if (this.runway.visible) this.groundTraffic?.(seconds);
     }
-    this.move(d, seconds, height, dt);
-    if (this.runway) taxiPath(this.vehicle, d);
-    else if (this.skin === 'truck' && d.stopAt !== null)
-      this.vehicle.position.x += (3.35 - x) * Math.max(0, 1 - (d.stopAt - d.distance) / 21) ** 2;
+    const shadow = this.move(d, seconds, height, dt);
+    if (this.bend) this.vehicle.rotation.y += this.bend.heading(0);
+    if (this.runway) {
+      taxiPath(this.vehicle, d);
+      this.tractor?.(this.vehicle, d);
+    } else if (this.skin === 'truck' && d.stopAt !== null) {
+      // Choose a clear curb section after the last traffic row. Ease into the bay.
+      const to = d.stopAt - d.distance;
+      const u = Math.max(0, Math.min(1, 1 - to / 26));
+      const parked = d.traffic.cars.some((c) => c.to > 5 && Math.abs(c.meet - d.stopAt!) < 9);
+      const curb = parked ? -5.78 : 5.78;
+      this.vehicle.position.x = x + (curb - x) * u * u * (3 - 2 * u);
+      this.vehicle.rotation.y -= Math.atan(((curb - x) * 6 * u * (1 - u)) / 26);
+    }
+    shadow.position.x = this.vehicle.position.x;
+    shadow.position.z = this.vehicle.position.z;
+    shadow.rotation.y = this.vehicle.rotation.y;
+    this.rainTrail?.(d, seconds, this.vehicle.position.x, this.vehicle.rotation.y);
     this.instruments(d, seconds, this.cockpit, height);
     if (this.snow) this.snow.position.set(Math.sin(seconds) * 2, (-seconds * 2.2) % 11, 0);
     for (const piece of pieces) {
@@ -201,7 +217,11 @@ export class DriveView {
         model.children[1]!.visible = !model.children[0]!.visible;
         model.scale.setScalar(tank.id % 5 === 0 ? 1.65 : 1.2);
       }
-      model.position.set(tank.x * look.spread, 0.1 + Math.sin(seconds * 3 + tank.id) * 0.12, d.distance - tank.at);
+      model.position.set(
+        tank.x * look.spread + (this.bend?.offset(tank.at - d.distance) ?? 0),
+        0.1 + Math.sin(seconds * 3 + tank.id) * 0.12,
+        d.distance - tank.at,
+      );
       model.rotation.y = Math.sin(seconds * 1.6 + tank.id) * 0.6;
     });
     this.tanks.forEach((model, i) => {
@@ -216,10 +236,10 @@ export class DriveView {
     this.camera.updateProjectionMatrix();
     this.follow += (this.vehicle.position.x - this.follow) * (1 - Math.exp(-dt * 6));
     this.camera.position.set((calm() ? this.vehicle.position.x : this.follow) * 0.6 + shake, 5.7, 11.2);
-    this.camera.lookAt(this.vehicle.position.x * 0.72, 1.6, -9);
+    this.camera.lookAt(this.vehicle.position.x * 0.72 + (this.bend?.offset(9) ?? 0), 1.6, -9);
     if (this.cockpit) {
       this.camera.position.set(this.vehicle.position.x, this.skin === 'truck' ? 2.24 : 1.2, -1.8);
-      this.camera.lookAt(this.vehicle.position.x, 1, -27);
+      this.camera.lookAt(this.vehicle.position.x + (this.bend?.offset(27) ?? 0), 1, -27);
     }
     useSky(renderer, this.scene, this.weather);
     renderer.render(this.scene, this.camera);
@@ -321,7 +341,6 @@ export class DriveView {
         model.scale.setScalar(size);
         if (this.skin === 'truck' && !this.indicators.has(model)) {
           this.indicators.set(model, signals(model));
-          this.bend?.add(model);
         }
         this.cars.set(car, model);
         this.scene.add(model);
@@ -329,10 +348,10 @@ export class DriveView {
       this.indicators.get(model)?.(car, d.distance, seconds);
       const x = carX(car, d.distance);
       const turning = carX(car, d.distance + 1) - x;
-      model.position.set(x * spread, 0, -ahead);
+      model.position.set(x * spread + (this.bend?.offset(ahead) ?? 0), 0, -ahead);
       if (this.fair && !calm())
         model.rotation.z = 0.13 * Math.sin((seconds - this.beepAt) * 10) * Math.max(0, 1 - (seconds - this.beepAt));
-      model.rotation.y = car.hit ? 0.5 : -turning * 1.2;
+      model.rotation.y = car.hit ? 0.5 : -turning * 1.2 + (this.bend?.heading(ahead) ?? 0);
       const rig = this.models.get(model)!;
       rig.proxy.visible = ahead > (prefs.quality === 'Speed' ? 53 : 76);
       rig.detail.visible = !rig.proxy.visible;
@@ -353,6 +372,7 @@ export class DriveView {
     }
     if (!this.stop) return;
     this.stop.group.position.z = d.distance - this.stopSpot;
+    this.stop.group.position.x = this.bend?.offset(this.stopSpot - d.distance) ?? 0;
     // The job is done once the vehicle drives on, so only an airport stays in view.
     const done = d.leg > this.stopLeg && this.skin === 'truck';
     this.stop.group.visible = !done && this.stopSpot > d.distance - 110 && this.stopSpot < d.distance + SIGHT + 110;
@@ -364,7 +384,7 @@ export class DriveView {
     if (!this.confetti) model.add(pickupRing(this.skin === 'plane'));
 
     this.scene.add(model);
-    this.bend?.add(model);
+
     return model;
   }
 }

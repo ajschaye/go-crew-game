@@ -48,7 +48,7 @@ export function lettering(words: string, colour: string, width: number, height: 
 
 /** The crew's own vehicles. The front points to -z and the wheels stand on y = 0. */
 export const VEHICLES: Record<SkinId, () => Group> = {
-  truck: () => vehicle('truck', ['red', 'white']),
+  truck: () => vehicle('truck', ['red', 'white', 'yellow']),
   plane: () => vehicle('plane', ['trim', 'white'], liveries[kit.wear.color]),
 };
 

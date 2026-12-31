@@ -1,3 +1,4 @@
+import { hoseRoll, suitcase } from './gear.ts';
 import { disposeScene } from './scene.ts';
 import { truckCab } from './vehicles.ts';
 import { Person } from './person.ts';
@@ -21,6 +22,14 @@ export class Showroom {
   private clock = 0;
   staff() {
     this.team = [new Person('partner'), new Person('loader')];
+    this.team.forEach((p, i) => {
+      p.own = false;
+      const tool = i ? suitcase('#e34123') : hoseRoll();
+      tool.scale.setScalar(i ? 0.82 : 0.66);
+      tool.position.set(-0.34, 0.51, 0.19);
+      tool.name = 'carry';
+      p.add(tool);
+    });
     this.scene.add(...this.team);
   }
   private color = -1;
@@ -58,7 +67,11 @@ export class Showroom {
     this.scene.add(...this.vehicles.map((v) => v.model));
   }
 
-  draw(renderer: WebGLRenderer, seconds: number, aspect: number): void {
+  get ready() {
+    return this.vehicles.length === 2;
+  }
+  draw(renderer: WebGLRenderer, seconds: number, aspect: number, lobby = false): void {
+    this.camera.lookAt(0, lobby ? 0.1 : 1.2, 0);
     if (this.vehicles.length && this.color !== kit.wear.color) this.fill();
     const halfHeight = Math.tan((FOV * Math.PI) / 360) * FAR;
     const halfWidth = halfHeight * aspect;
@@ -77,11 +90,18 @@ export class Showroom {
       const side = i ? 1 : -1;
       const size = Math.min(1, halfWidth / 8);
       p.scale.setScalar(size);
-      p.position.z = 2.6;
-      p.position.x = side * halfWidth * (0.13 + 0.028 * Math.sin(seconds * 0.91 + i));
-      p.gesture = Math.sin(seconds * 0.91 + i) > 0.12 ? 'wave' : 'point';
+      const shift = seconds * 0.96 + i;
+      const x = side * halfWidth * (0.16 + 0.1 * Math.sin(shift));
+      p.position.z = 2.95 * size;
+      p.position.x = x;
+      p.play(Math.abs(Math.cos(shift)) > 0.36 ? 'walk' : 'idle', 0.75);
+      p.gesture = Math.cos(shift) > 0 ? 'hold' : 'wave';
       p.rest.face = side * 0.74;
       p.update(dt);
+      const tool = p.getObjectByName('carry')!;
+      p.hand('L').getWorldPosition(tool.position);
+      p.worldToLocal(tool.position);
+      tool.position.y -= i ? 0.24 : 0.15;
     });
     this.scene.children.forEach((o) => o instanceof Mesh && (o.position.y = this.only ? halfHeight * 0.31 : 0));
     this.camera.aspect = aspect;

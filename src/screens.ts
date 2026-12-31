@@ -1,6 +1,7 @@
+import { portrait as picture, badgeLogo, vignette } from './insignia.ts';
 import type { Steering } from './input/steering.ts';
 import { action, advanced } from './controls.ts';
-import { routes, stamps, profile, calm } from './crew.ts';
+import { routes, profile, calm } from './crew.ts';
 import { button, h, heading } from './dom.ts';
 import type { Feel } from './input/tilt.ts';
 import type { Phrase } from './phrases.ts';
@@ -20,7 +21,7 @@ import {
 import { LEVELS, SKIN_IDS, SKINS, type SkinId } from './skins.ts';
 
 const HOLD_MS = 1200;
-const picture = (p: Picture) => h('span', { class: 'picture' }, PICTURES[p]);
+
 const back = (act: () => void) => button('Back', act, { class: 'plain back', label: 'Back' }, '‹ Back');
 
 /** Opens only when held, so a child's quick tap does not reach the settings. */
@@ -67,7 +68,7 @@ export function whoScreen(
   return h(
     'div',
     { class: 'launch' },
-    h('p', { class: 'logo' }, h('i', {}, 'GO'), ' CREW!'),
+    Object.assign(badgeLogo(), { alt: 'Go Crew!' }),
     h(
       'div',
       { class: 'dock' },
@@ -141,7 +142,7 @@ export function levelScreen(player: Player, skin: SkinId, go: { play: (level: nu
       open ? (`Level ${level}` as Phrase) : 'Locked',
       () => open && go.play(level),
       { class: `level ${state}`, label: `Level ${level}, ${state}` },
-      h('b', {}, stamps[skin][n]! + ' ' + level),
+      h('b', {}, vignette(skin, level), String(level)),
       h('small', {}, routes[skin][n]!),
       h('i', {}, done ? '★' : open ? '▶' : '🔒'),
     );

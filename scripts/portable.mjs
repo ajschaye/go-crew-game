@@ -25,6 +25,7 @@ for (const [part, mime] of [
   ['models', 'model/gltf-binary'],
   ['voice', 'audio/mpeg'],
   ['music', 'audio/mpeg'],
+  ['effects', 'audio/mpeg'],
 ]) {
   for (const f of fs.readdirSync('public/' + part)) files['/' + part + '/' + f] = uri('public/' + part + '/' + f, mime);
 }

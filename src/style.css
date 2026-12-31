@@ -1366,3 +1366,45 @@ button.scene-zoom {
 @media(max-height:360px) {
   .way-area {top:94px; bottom:100px}
 }
+
+#ui:has(.launch.open) {background:linear-gradient(#09254577,transparent 30%,transparent 52%,#061c42dc)}
+.badge-logo{width:min(72vw,72vh,540px);height:auto;filter:drop-shadow(0 5px 4px #081c4099)}
+.mascot {display:block;width:1.24em;height:1.24em;filter:drop-shadow(0 2px 1px #16376a47)}
+.pictures .card {min-width:0}
+.cards .illustrated{font-size:clamp(52px,min(13vh,15vw),110px)}
+.pictures .illustrated{font-size:clamp(36px,11vw,70px)}
+.atlas b{display:flex;align-items:center;justify-content:center;gap:5%;font-size:clamp(17px,3.3vh,32px)}
+.vignette{width:min(45%,6.8vh,67px);max-height:5vh}
+.honors{position:relative;isolation:isolate;overflow:hidden;width:100%;border-radius:22px;display:grid;justify-items:center;background:radial-gradient(ellipse at top,#17659f,#081b45);color:white;padding:14px;gap:5px;border:4px solid #f9c343}
+.honors .mascot{width:clamp(65px,14vh,145px);height:auto;border-radius:100%;background:#f6bf39;padding:5px}
+.honors b{color:#ffdb66;font-size:clamp(23px,4.2vh,36px)}
+.honors i{position:absolute;z-index:-1;color:#ffc851;font-size:17px}
+.honors:not(.still) i{animation:shower 3.5s linear infinite}
+@keyframes shower{from{transform:translateY(-240px) rotate(0)}to{transform:translateY(280px) rotate(280deg)}}
+@media(max-height:480px){
+ .badge-logo{width:46vw;max-height:23vh}
+ .honors{grid-template-columns:1fr 2fr 1fr; padding:4px}
+ .panel:has(.honors){gap:6px;padding:8px}
+}
+@media(max-width:480px){
+ .pictures{gap:6px}
+ .pictures .card{min-height:78px}
+}
+.cinema{position:relative;overflow:hidden;border-radius:12px;background:#030d1b}
+.cinema img{display:block}
+.cinema video{position:absolute;inset:0;width:100%;height:100%;background:#030d1b;object-fit:contain}
+.task.outing{margin-inline:auto;flex-wrap:wrap;width:min(96vw,1100px);row-gap:8px}
+.task.outing .chip{font-size:clamp(15px,2.4vw,20px);padding:6px 10px;min-height:46px}
+@media(max-height:450px){.task.outing{gap:5px}.task.outing .chip{padding:4px 6px;font-size:15px}}
+.trip-map{display:flex;align-items:center;gap:10px;min-height:48px;border-radius:24px;font-size:16px;background:#0c2846ed;color:white;padding:5px 13px}
+.trip-map span{display:grid;place-items:center;border-radius:50%;width:34px;height:34px;background:#204873;border:2px solid white;font-size:19px}
+.trip-map .here{background:#ffcb38;color:#112442;border:3px solid white}
+.trip-map .visited{background:#147462}
+button[data-tool]::before{content:attr(data-tool);padding-right:.38em}
+@media(max-width:690px){.trip-map b{display:none}.trip-map{padding:4px;gap:3px}.trip-map span{font-size:16px;width:28px;height:28px}}
+@media(max-width:410px){.trip-map span:not(.here){display:none}.trip-map{min-width:44px;justify-content:center}}
+@media(max-width:365px){.act{font-size:20px}}
+@media(prefers-reduced-motion:no-preference){.trip-map .here{animation:route-bob 1.9s ease-in-out 2}}
+@keyframes route-bob{50%{transform:translateY(-4px)}}
+.on-road .trip-map span{margin:0}
+@media(max-width:420px){.on-road .chip{padding:6px 9px; font-size:16px}}

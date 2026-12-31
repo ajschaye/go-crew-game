@@ -1,3 +1,4 @@
+import { bus as busModel } from './district.ts';
 import type { Assignment } from './bonus.ts';
 import { airports, rampTeam } from './groundOps.ts';
 import { CylinderGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, Scene, Vector3 } from 'three';
@@ -35,6 +36,8 @@ export class Airfield {
   private scene: Scene;
   private job: Job;
   private people: Person[];
+  private escort?: Person;
+
   private updates: ((seconds: number, dt: number) => void)[];
   private level: number;
   constructor(
@@ -58,7 +61,7 @@ export class Airfield {
     scene.add(
       ground('asphalt', 190, 140, 9, 0, 0, -10, { normal: true, color: '#d9dbdd', roughness: weather === 'rain' ? 0.3 : 0.93 }),
       ground('grass', 300, 90, 12, 0, -0.02, -115, { color: '#a9c27c' }),
-      terminal(-26, -9, -Math.PI / 2),
+      ...(airports[level - 1] === 'regional' ? [] : [terminal(-26, -9, -Math.PI / 2)]),
       ...(airports[level - 1] === 'hub' || airports[level - 1] === 'metro' ? [terminal(20, -62, 0)] : []),
     );
     const lines = new Group();
@@ -127,6 +130,17 @@ export class Airfield {
       door.position.x = DOOR.x - this.planeDoor * 1.02;
       door.scale.setScalar(1);
     });
+    if (level >= 8) {
+      const helper = (this.escort = new Person('crew', -10.55, 6.55, 1.45));
+      const bus = busModel(false);
+      bus.position.set(-18.8, 0, 3.9);
+      bus.rotation.y = Math.PI / 2;
+      this.people.push(helper);
+      scene.add(helper, bus);
+      this.updates.push(() => {
+        helper.visible = bus.visible = extra.escorted;
+      });
+    }
     this.updates.push(rampTeam(scene, job, level, extra, plane, stairs()));
     this.updates.push(() => {
       for (const part of [door, hatch, opening, hold]) part.position.z = PLANE_Z;
@@ -301,13 +315,26 @@ export class Airfield {
   }
 
   getOff(): void {
+    const helper = this.escort;
+    if (helper?.visible) {
+      helper.gesture = 'wave';
+      helper.talking = 2.75;
+      helper.go(
+        [
+          { x: -13.3, z: 6.27 },
+          { x: -16.4, z: 6.9 },
+        ],
+        'idle',
+        1.52,
+      );
+    }
     for (let n = 0; n < howManyPeople(this.level); n++) {
       this.passenger(FOLK[n % FOLK.length]!, { ...DOOR, z: DOOR.z - 0.7 }, 0.7 + n * 1.15, [
         { ...DOOR, z: DOOR.z + 0.55 },
         { x: DOOR.x, y: 0, z: STAIR_END },
         { x: DOOR.x - 0.5, z: 4.7 },
         { x: -12, z: 5 + (n % 2) * 0.6 },
-        { x: -18.6, z: 2 + (n % 3) },
+        { x: helper?.visible ? -16.2 : -18.6, z: helper?.visible ? 5.48 : 2 + (n % 3) },
       ]);
     }
   }

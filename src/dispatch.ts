@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Scene } from 'three';
+import { InstancedMesh, Object3D, RingGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, type Scene } from 'three';
 import { bake, glow } from './bake.ts';
 import { box, lettering, paint } from './models.ts';
 import { navy, red, silver, white, gold, rubber } from './depot.ts';
@@ -84,34 +84,53 @@ export function wetRoad(scene: Scene) {
     pool.rotation.x = -Math.PI / 2;
     group.add(pool);
   }
-  const rings = Array.from({ length: 18 }, (_, i) => {
-    const ring = new Mesh(
-      new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-      new MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, color: '#c6dff9' }),
-    );
-    ring.position.set(7 * Math.sin(i * 2.37), 0.041, 4 - i * 1.08);
-    scene.add(ring);
-    return ring;
-  });
+  // One draw for the spreading ripples and one for the droplets thrown off them.
+  const ripples = new InstancedMesh(
+    new RingGeometry(0.455, 0.5, 14).rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ transparent: true, opacity: 0.42, depthWrite: false, color: '#a6cbe8' }),
+    42,
+  );
+  const drops = new InstancedMesh(
+    new PlaneGeometry(0.018, 0.042),
+    new MeshBasicMaterial({ transparent: true, opacity: 0.78, color: '#edfaff', depthWrite: false }),
+    126,
+  );
+  const sample = new Object3D();
+  ripples.frustumCulled = drops.frustumCulled = false;
+  scene.add(ripples, drops);
   const spray = new Smoke(12, 0.48, '#e0f3ff');
   spray.position.set(-0.9, 0.12, 2.6);
   const second = new Smoke(12, 0.48, '#e0f3ff');
   second.position.set(0.9, 0.12, 2.6);
   group.add(spray, second);
   scene.add(group);
-  return (d: Drive, t: number) => {
-    group.position.x = d.x;
-    for (const [i, r] of rings.entries()) {
-      const age = (t * 3 + i * 0.618) % 1;
-      r.scale.setScalar(0.04 + 0.38 * age);
-      r.material.opacity = 0.54 * (1 - age);
-      r.position.z = ((d.distance + i * 3.6) % 25) - 21;
+  return (d: Drive, t: number, x = d.x, heading = 0) => {
+    group.position.x = x;
+    group.rotation.y = heading;
+    for (let i = 0; i < ripples.count; i++) {
+      const age = (t * 2.36 + i * 0.618) % 1;
+      const x = 7 * Math.sin(i * 2.37),
+        z = ((d.distance + i * 3.61) % 25) - 21;
+      sample.position.set(x, 0.044, z);
+      sample.scale.setScalar(0.04 + 0.43 * age);
+      sample.updateMatrix();
+      ripples.setMatrixAt(i, sample.matrix);
+      const up = Math.min(1, age * 2.2);
+      sample.scale.setScalar(1 - up);
+      for (let k = 0; k < 3; k++) {
+        const a = i + 2.094 * k;
+        sample.position.set(x + 0.17 * up * Math.cos(a), 0.045 + 0.36 * up * (1 - up), z + 0.17 * up * Math.sin(a));
+        sample.updateMatrix();
+        drops.setMatrixAt(i * 3 + k, sample.matrix);
+      }
     }
-    group.children.slice(0, 2).forEach((o, i) => {
+    ripples.instanceMatrix.needsUpdate = drops.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < 2; i++) {
+      const o = group.children[i]!;
       (o as Mesh<PlaneGeometry, MeshBasicMaterial>).material.opacity = prefs.steady
         ? 0.38
         : 0.45 + 0.31 * Math.sin(t * 12 + i * Math.PI);
-    });
+    }
     spray.update(t * 5, d.speed * 0.012);
     second.update(t * 5 + 0.18, d.speed * 0.012);
   };

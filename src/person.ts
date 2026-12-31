@@ -1,5 +1,7 @@
-import { direct, expression, type Gesture } from './expression.ts';
-import { Color, Vector3 } from 'three';
+import { gait } from './footwork.ts';
+import { voiceOpening } from './audio.ts';
+import { direct, reach, expression, type Gesture } from './expression.ts';
+import { Color, Vector3, CircleGeometry, MeshBasicMaterial } from 'three';
 import { kit, uniforms } from './crew.ts';
 import { AnimationMixer, type AnimationAction, Group, type Object3D, Mesh } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
@@ -27,8 +29,18 @@ export class Person extends Group {
   private mixer: AnimationMixer;
   private actions = new Map<string, AnimationAction>();
   private now = '';
+  private previous = new Vector3();
+  private stride = 1;
   private body: Object3D;
 
+  private contact = new Mesh(
+    new CircleGeometry(0.37, 16),
+    new MeshBasicMaterial({ color: '#102035', transparent: true, opacity: 0.33, depthWrite: false }),
+  );
+  private facePose = 0;
+  private jaw = 0;
+  private lookAtSpeaker = 0;
+  concern = false;
   constructor(name: PersonName, x = 0, z = 0, face = 0) {
     super();
     const { scene, animations } = person(name);
@@ -59,7 +71,10 @@ export class Person extends Group {
       // The outline used for hiding does not follow the moving limbs.
       o.frustumCulled = false;
     });
-    this.add(this.body);
+    this.contact.rotation.x = -Math.PI / 2;
+    this.contact.scale.y = 0.66;
+    this.contact.position.y = 0.031;
+    this.add(this.contact, this.body);
     this.mixer = new AnimationMixer(this.body);
     for (const clip of animations) this.actions.set(clip.name, this.mixer.clipAction(clip));
     this.position.set(x, 0, z);
@@ -110,6 +125,9 @@ export class Person extends Group {
     return this.body.getObjectByName(`DEF-hand${side}`) ?? this.body;
   }
 
+  reachFor(side: 'L' | 'R', target: Vector3) {
+    reach(this.bone('DEF-upper_arm' + side), this.bone('DEF-forearm' + side), this.hand(side), target, side === 'R' ? -1 : 1);
+  }
   walkTo(...path: { x: number; y?: number; z: number }[]): this {
     this.path = path;
     return this;
@@ -128,7 +146,12 @@ export class Person extends Group {
       const left = Math.hypot(dx, dy, dz);
       const move = Math.min(left, this.speed * dt);
       if (left < 0.03) this.path.shift();
-      else this.position.add({ x: (dx / left) * move, y: (dy / left) * move, z: (dz / left) * move } as never);
+      else {
+        const t = move / left;
+        this.position.x += dx * t;
+        this.position.y += dy * t;
+        this.position.z += dz * t;
+      }
       if (Math.hypot(dx, dz) > 0.05) this.face = Math.atan2(dx, dz);
       if (this.path.length) this.play(this.speed > 2.2 ? 'run' : 'walk', this.speed > 2.2 ? this.speed / 3.2 : this.speed / 1.35);
       else this.settle();
@@ -140,21 +163,34 @@ export class Person extends Group {
     if (turn > Math.PI) turn -= Math.PI * 2;
     if (turn < -Math.PI) turn += Math.PI * 2;
     this.rotation.y += turn * Math.min(1, dt * TURN);
+    if ((this.now === 'walk' || this.now === 'run') && dt > 0) {
+      const speed = this.position.distanceTo(this.previous) / dt;
+      if (speed > 0 && speed < 6) {
+        const target = gait(speed, this.now === 'run', turn);
+        this.stride += (target - this.stride) * (1 - Math.exp(-dt * 14));
+        const loop = this.actions.get(this.now);
+        if (loop) loop.timeScale = this.stride;
+      }
+    }
+    this.previous.copy(this.position);
     this.mixer.update(dt);
     const t = this.mixer.time;
     this.body.scale.y = PERSON_SIZE * (1 + 0.0035 * Math.sin(t * 2.7));
     const blink = Math.max(0, 1 - Math.abs((t % 3.87) - 2.1) / 0.089);
-    for (const pose of this.poses)
-      pose.set(
-        blink,
-        this.gesture === 'wave' ? 1 : this.gesture === 'hold' ? -0.6 : 0.17,
-        this.talking > 0 ? 0.55 + 0.45 * Math.sin(t * 22) : 0,
-      );
+    this.contact.visible = this.position.y > -0.01 && this.position.y < 0.21 && this.rest.move !== 'sit';
+    const expression = this.gesture === 'wave' ? 1 : this.concern ? -0.9 : this.gesture === 'hold' ? -0.27 : 0.28;
+    this.facePose += (expression - this.facePose) * (1 - Math.exp(-dt * 6));
+    const speech = this.talking > 0 ? (voiceOpening() ?? 0.48 + 0.31 * Math.sin(t * 18.2) + 0.18 * Math.sin(t * 27)) : 0;
+    this.jaw += (speech - this.jaw) * (1 - Math.exp(-dt * 28));
+    for (const pose of this.poses) pose.set(blink, this.facePose, this.jaw);
+    let look = 0;
     if (this.attention) {
       const p = this.attention.position;
       const angle = Math.atan2(p.x - this.position.x, p.z - this.position.z) - this.rotation.y;
-      this.bone('DEF-head').rotateY(0.39 * Math.sin(angle));
+      look = 0.57 * Math.sin(angle);
     }
+    this.lookAtSpeaker += (look - this.lookAtSpeaker) * (1 - Math.exp(-dt * 9));
+    if (Math.abs(this.lookAtSpeaker) > 0.001) this.bone('DEF-head').rotateY(this.lookAtSpeaker);
     if (this.gesture !== 'idle' && !goal) {
       const wave = this.gesture === 'wave';
       const point = this.gesture === 'point';

@@ -24,8 +24,47 @@ export function trail(land: Group, level: number, index: number, coast: boolean,
   const ground = new Group(),
     randomAt = random(level * 184 + index),
     stream = paint('#2e94ba'),
-    desert = level === 10 && index === 2 && !snow;
-  if (desert) ground.add(box(279, 0.16, 60, paint('#dbac67'), 0, 0.09, -30));
+    desert = level === 10 && index >= 1 && index <= 3 && !snow;
+  if (desert) {
+    for (let i = 0; i < 11; i++) {
+      const x = (i % 2 ? 1 : -1) * (39 + randomAt() * 31),
+        z = -6 - randomAt() * 48;
+      const h = 4 + randomAt() * 10;
+      ground.add(cylinder(paint('#be6f3e'), 6, h, x, h * 0.5, z, 3, 7), cylinder(paint('#edac66'), 3.5, 0.7, x, h, z, 3.2, 7));
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = 14 + randomAt() * 25,
+        z = -randomAt() * 60,
+        m = paint('#447151');
+      ground.add(cylinder(m, 0.31, 3.2, x, 1.6, z), box(1.7, 0.4, 0.43, m, x, 1.36, z), cylinder(m, 0.21, 1, x + 0.78, 1.81, z));
+    }
+  }
+  if (index === 2) {
+    // A different skyline marker for each route, with the central flight corridor clear.
+    const g = new Group();
+    if (coast) {
+      const bands = level === 3 ? red : level === 4 ? gold : level === 6 ? navy : paint('#11805d');
+      for (let j = 0; j < 6; j++) g.add(cylinder(j % 2 ? white : bands, 2 - j * 0.14, 2, 0, j * 2 + 1, 0, 1.86 - j * 0.14));
+      g.add(
+        cylinder(navy, 1.88, 0.5, 0, 12, 0),
+        cylinder(glow('#fff8b1'), 1.31, 2, 0, 13, 0),
+        cylinder(bands, 2.12, 1.6, 0, 14.6, 0, 0.2),
+      );
+      g.add(oval(paint('#96ab65'), 0, 0.32, 0, 5, 1, 5));
+    } else if (level === 5 || level === 8) {
+      for (let j = 0; j < 4; j++)
+        g.add(box(7 - j, 5, 7 - j, level === 5 ? white : navy, 0, j * 5 + 2.5, 0), box(7.2 - j, 1, 7.2 - j, gold, 0, j * 5 + 4.5, 0));
+      g.add(cylinder(white, 0.52, 7, 0, 23.5, 0, 0.05));
+    } else if (level === 10) {
+      for (let j = 0; j < 3; j++) g.add(cylinder(paint('#f9c878'), 10 - j * 2, 14 - j * 3, j * 13, 7 - j * 1.5, -j * 5, 0, 4));
+    } else {
+      const tint = level === 2 ? gold : level === 7 ? navy : red;
+      g.add(box(12, 5, 9, tint, 0, 2.5, 0), cylinder(tint, 8, 4, 0, 7, 0, 0, 4), box(3, 4, 0.21, white, 0, 2, 4.54));
+      for (const side of [-1, 1]) g.add(cylinder(white, 2, 9, side * 9, 4.5, 0), cylinder(tint, 2, 2, side * 9, 10, 0, 0.1));
+    }
+    g.position.set(coast ? 54 : 27, 0, -18);
+    ground.add(g);
+  }
   if (!coast && level !== 5) {
     for (let i = 0; i < 6; i++) {
       const x = 33 + randomAt() * 35,
@@ -71,16 +110,7 @@ export function trail(land: Group, level: number, index: number, coast: boolean,
       box(0.88, 0.35, 0.76, navy, i * 4.5, 1.22, -29.2),
     );
   const convoy = bake(cars);
-  const cloud = oval(
-    new MeshBasicMaterial({ color: '#1a3158', opacity: 0.13, transparent: true, depthWrite: false }),
-    10,
-    0.26,
-    -43,
-    16,
-    0.036,
-    8,
-  );
-  land.add(bake(ground), convoy, cloud);
+  land.add(bake(ground), convoy);
   const sight = new Group();
   if (coast && index % 2 === 0) {
     sight.add(oval(navy, 0, 0, 0, 1.4, 1, 3.6), oval(white, 0, 0.65, -0.35, 0.65, 0.42, 1.05));
@@ -95,7 +125,7 @@ export function trail(land: Group, level: number, index: number, coast: boolean,
   return (t: number) => {
     if (!land.parent?.visible) return;
     convoy.position.x = -81 + ((t * 7 + index * 12) % 70);
-    cloud.position.x = 5 + Math.sin(t * 0.16 + index) * 18;
+
     if (coast && index % 2 === 0) {
       sight.position.z = -28 + 14 * Math.sin(t * 0.36 + index);
       sight.position.y = -0.3 + 0.68 * Math.cos(t * 1.6);

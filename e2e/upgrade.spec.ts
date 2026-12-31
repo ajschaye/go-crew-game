@@ -106,6 +106,9 @@ test('truck and plane sample mixes use their own levels and duck under speech', 
 });
 
 test('a new service worker release keeps both local profiles', async ({ page: p, context }) => {
+  // Exercise the real service worker on a landscape phone. A cold cache contains all models and voice clips.
+  test.setTimeout(180_000);
+  await p.setViewportSize({ width: 740, height: 390 });
   // Seed the previous cache and saves before installing the new release at the same origin.
   await p.goto('/?coarse');
   await p.evaluate(async () => {
@@ -219,4 +222,143 @@ test('airport yellow circle stays reachable at the screen edge on a portrait pho
   await arrow.tap();
   await expect(p.getByRole('button', { name: 'Open the door' })).toBeVisible();
   await expect(arrow).toBeHidden();
+});
+
+test('walk inside the station, terminal and passenger cabin and inspect equipment', async ({ page: p }) => {
+  await start(p);
+  await tap(p, 'Crew Base');
+  for (const [place, room, tool, message] of [
+    ['Fire station', 'Gear room', 'Rescue cutters', 'crumpled car'],
+    ['Airport', 'Terminal', 'Boarding pass', 'where to board'],
+    ['Airport', 'Cabin', 'Seat belt', 'fastened'],
+  ] as const) {
+    await tap(p, place);
+    await tap(p, room);
+    await tap(p, tool);
+    await expect(p.locator('.repeat')).toContainText(message);
+    await tap(p, 'Outside');
+    await expect(p.locator('.repeat')).toContainText('Find all three');
+    await tap(p, 'Back');
+  }
+});
+test('replay can pause and resume after the bakery rescue', async ({ page: p }) => {
+  await start(p);
+  for (const n of ['Crew Base', 'Practice', 'Hose']) await tap(p, n);
+  await doStop(p);
+  await tap(p, 'Replay');
+  const replay = p.locator('.reel');
+  if (process.env.VERIFY_FILM) await expect(replay.locator('video')).toBeVisible();
+  await expect(replay.locator('img')).toBeVisible();
+  await tap(p, 'Pause replay');
+  await tap(p, 'Play replay');
+  await tap(p, 'Done');
+  await expect(replay).toHaveCount(0);
+});
+test('later gate follows the marshaller, stops, escorts riders and inspects plane', async ({ page: p }) => {
+  await start(p, 'hard');
+  for (const n of ['Crew Base', 'Make a mission', 'Plane']) await tap(p, n);
+  for (let i = 1; i < 9; i++) await p.locator('button[aria-label^="📍"]').tap();
+  await tap(p, 'Go!');
+  await skipToStop(p);
+  await tap(p, 'Control Crew');
+  await tap(p, '9');
+  await tap(p, '▶');
+  await expect(p.locator('.goal')).toContainText('Guide left');
+  await tap(p, '◀');
+  await expect(p.locator('.goal')).toContainText('2 / 2');
+  await tap(p, '◀');
+  await expect(p.locator('.goal')).toContainText('Stop at the line');
+  for (const n of ['✋', 'Move the stairs', '🚌']) await tap(p, n);
+  await expect(p.locator('.goal')).toHaveText('Open the door');
+  await p.evaluate(() => {
+    const job = (window as unknown as { job: () => { index: number; steps: unknown[] } }).job();
+    job.index = job.steps.length - 1;
+  });
+  await tap(p, 'Fill the tank');
+  await tap(p, '🛞');
+  await expect(p.locator('.goal')).toContainText('Check the wing');
+  await tap(p, '✈️');
+  await tap(p, 'Close the cargo door');
+  await tap(p, '✓');
+  await expect(p.locator('.goal')).toHaveText('Close the door');
+});
+test('hard high-rise fire needs three safety checks before the final all clear', async ({ page: p }) => {
+  await start(p, 'hard');
+  for (const n of ['Crew Base', 'Make a mission']) await tap(p, n);
+  for (let i = 1; i < 7; i++) await p.locator('button[aria-label^="📍"]').tap();
+  await tap(p, 'Go!');
+  await skipToStop(p);
+  await tap(p, 'Control Firefighter');
+  await p.evaluate(() => {
+    const job = (
+      window as unknown as { job: () => { index: number; mode: string; steps: unknown[]; fires: { life: number }[] } }
+    ).job();
+    job.index = job.steps.length;
+    job.mode = 'done';
+    job.fires.forEach((f) => (f.life = 0));
+  });
+  await tap(p, '🏠');
+  await expect(p.locator('.goal')).toContainText('Check the shop');
+  await tap(p, '🥐');
+  await expect(p.locator('.goal')).toContainText('Check the apartment');
+  await tap(p, '🪟');
+  await expect(p.locator('.goal')).toContainText('Check the roof');
+  await tap(p, '🏠');
+  await tap(p, 'Check the windows');
+  await expect(p.getByRole('button', { name: 'You did it!' })).toBeVisible();
+});
+
+test('rendered equipment bay matches its 3D baseline', async ({ page: p, browserName }) => {
+  test.skip(browserName !== 'chromium', 'The baseline uses Chromium SwiftShader.');
+  await p.setViewportSize({ width: 800, height: 500 });
+  await start(p);
+  for (const name of ['Crew Base', 'Fire station', 'Gear room']) await tap(p, name);
+  await expect(p.locator('.repeat')).toContainText('Pick something');
+  // The low-cost test renderer draws one frame in twelve. Wait through two draws.
+  await p.evaluate(async () => {
+    for (let i = 0; i < 25; i++) await new Promise(requestAnimationFrame);
+  });
+  await p.addStyleTag({ content: '#ui,#readout{visibility:hidden!important}' });
+  await expect(p.locator('#view')).toHaveScreenshot('equipment-bay.png', {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.045,
+    threshold: 0.22,
+  });
+});
+
+test('touch the shutter and spray the burning window in the wide view', async ({ page: p }) => {
+  await p.setViewportSize({ width: 1152, height: 700 });
+  await start(p);
+  for (const name of ['Crew Base', 'Practice', 'Hose', 'Control Firefighter', 'Zoom out']) await tap(p, name);
+  // These taps hit the actual 3D view, without setting actor positions or aim.
+  await tap(p, 'Walk to the yellow circle');
+  await expect(p.getByRole('button', { name: 'Open the truck' })).toBeVisible();
+  // Wait until the firefighter has reached the compartment and the chase camera settles.
+  await p.waitForFunction(() => {
+    const j = (window as unknown as { job: () => { moving: boolean; time: number } }).job();
+    return !j.moving && j.time > 2.1;
+  });
+  await p.touchscreen.tap(436, 422);
+  await expect(p.getByRole('button', { name: 'Get the hose' })).toBeVisible();
+  await tap(p, 'Get the hose');
+  await tap(p, 'Walk here');
+  await tap(p, 'Spray the fire');
+  await p.waitForFunction(() => {
+    const j = (window as unknown as { job: () => { mode: string; time: number } }).job();
+    return j.mode === 'spray' && j.time > 1.5;
+  });
+  await p.mouse.move(607, 385);
+  await p.mouse.down();
+  try {
+    await p.waitForFunction(
+      () => {
+        const j = (window as unknown as { job: () => { fires: { life: number }[] } | undefined }).job();
+        return j && j.fires[0]!.life <= 0;
+      },
+      null,
+      { timeout: 15000 },
+    );
+  } finally {
+    await p.mouse.up();
+  }
 });

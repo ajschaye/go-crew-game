@@ -60,6 +60,18 @@ export function fireground(
     owner.visible = false;
     scene.add(owner);
   }
+  if (level === 8) {
+    const siding = paint('#635e59');
+    gear.add(box(14, 3.41, 0.22, siding, 3.75, 1.69, z + 0.13));
+    for (let i = 0; i < 8; i++) gear.add(box(5.2, 0.072, 0.24, rim, 7.39, 0.27 + i * 0.32, z + 0.24));
+    const sign = lettering('HARBOR   WAREHOUSE', '#ffdf90', 7, 0.56);
+    sign.position.set(3.75, 3.04, z + 0.32);
+    gear.add(sign);
+  }
+  if (level === 10) {
+    gear.add(box(5.7, 0.37, 1.81, rim, 4.3, 12.58, z + 0.67), box(2.1, 2.48, 1.23, ash, 6.36, 13.82, z + 0.35));
+    for (let i = 0; i < 7; i++) gear.add(box(1.83, 0.11, 0.11, rim, 6.36, 13 + i * 0.26, z + 1.03));
+  }
   const windows = job.risk ? [...job.fires, job.risk] : job.fires;
   const count = windows.length,
     embers = new Float32BufferAttribute(count * 12 * 3, 3);
@@ -72,12 +84,28 @@ export function fireground(
   const flames = windows.map((f, i) => {
     const size = 1.63 + 0.25 * ((level + i) % 4);
     const flame = new Flame(size, level * 11 + i, level >= 7 ? 6 : 4);
-    flame.position.set(f.x, f.y - 0.08, z + 0.42);
+    const recess = f.y < 2 ? 0.53 : 0.09;
+    flame.position.set(f.x, f.y - 0.08, z + recess + 0.24);
+    // A shadow box has its own jambs, lintel, flooring and furniture. The flame
+    // starts behind the sill and leans out of the opening.
+    const frame = paint(level === 8 ? '#514f48' : '#9d644f');
+    const face = z + recess;
+    for (const s of [-1, 1])
+      gear.add(
+        box(0.11, 2.08, 0.64, frame, f.x + s * 0.85, f.y + 0.95, face + 0.37),
+        box(0.19, 1.83, 0.11, ash, f.x + s * 0.69, f.y + 0.98, face + 0.25),
+      );
+    gear.add(
+      box(1.84, 0.09, 0.72, rim, f.x, f.y + 1.98, face + 0.37),
+      box(1.84, 0.1, 0.85, rim, f.x, f.y - 0.045, face + 0.39),
+      box(0.65, 0.42, 0.21, ash, f.x - 0.36, f.y + 0.24, face + 0.22),
+    );
+    flame.rotation.x = 0.16;
     scene.add(flame);
-    gear.add(box(1.53, 2, 0.08, ash, f.x, f.y + 0.93, z + 0.13), box(1.85, 0.11, 0.45, rim, f.x, f.y - 0.03, z + 0.24));
-    const hot = box(1.29, 0.78, 0.09, glow('#fa6b1d'), f.x, f.y + 0.39, z + 0.21);
+    gear.add(box(1.53, 2, 0.08, ash, f.x, f.y + 0.93, face + 0.04));
+    const hot = box(1.29, 0.78, 0.09, glow('#fa6b1d'), f.x, f.y + 0.39, face + 0.14);
     const cue = lettering('✓', '#b5ffde', 1, 1);
-    cue.position.set(f.x, f.y + 1, z + 0.49);
+    cue.position.set(f.x, f.y + 1, face + 0.86);
     scene.add(cue, hot);
     updates.push(dampWindow(scene, f, z));
     let prev = 1,

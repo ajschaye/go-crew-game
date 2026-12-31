@@ -75,7 +75,25 @@ const getTexture = (name: string) =>
   });
 
 export const selected = (skin: 'truck' | 'plane') => getModel(skin);
-export const loadHeroes = () => Promise.all([getModel('truck'), getModel('plane')]);
+const remembered = 'go-crew.last-ride';
+export function prefer(skin: 'truck' | 'plane') {
+  try {
+    localStorage.setItem(remembered, skin);
+  } catch {
+    /* private browsing */
+  }
+  void getModel(skin).catch(() => {}); // fetched() handles retries and reports errors.
+}
+export async function loadHeroes() {
+  let first: string | null = null;
+  try {
+    first = localStorage.getItem(remembered);
+  } catch {
+    /* use simultaneous downloads */
+  }
+  if (first === 'truck' || first === 'plane') await getModel(first);
+  await Promise.all([getModel('truck'), getModel('plane')]);
+}
 /** Everything a drive needs. */
 export const loadDrive = () =>
   Promise.all([getModel('woman'), ...VEHICLES.map(getModel), ...DATA.map(getTexture), ...COLOURS.map(getTexture)]);
@@ -170,6 +188,25 @@ const coat = (material: MeshStandardMaterial, colour?: string): Material => {
   let coated = coats.get(key);
   if (!coated) {
     coated = new MeshPhysicalMaterial({ color: colour ?? material.color, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.05 });
+    // The tape returns more light when seen along the incident beam.
+    if (material.name === 'yellow' || material.name === 'red') {
+      coated.onBeforeCompile = (shader) => {
+        shader.vertexShader =
+          'varying vec3 panel;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npanel=position;');
+        shader.fragmentShader =
+          'varying vec3 panel;\n' +
+          shader.fragmentShader.replace(
+            '#include <emissivemap_fragment>',
+            `
+          #include <emissivemap_fragment>
+          float tape=${material.name === 'yellow' ? '1.' : 'step(3.34,panel.z)*step(panel.y,1.82)'};
+          float retro=pow(max(0.,dot(normal,normalize(vViewPosition))),6.);
+          totalEmissiveRadiance+=diffuseColor.rgb*tape*(.17+.56*retro);
+        `,
+          );
+      };
+      coated.customProgramCacheKey = () => 'reflect-' + material.name;
+    }
     coats.set(key, coated);
   }
   return coated;

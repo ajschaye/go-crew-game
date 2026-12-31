@@ -1,4 +1,15 @@
-# Go Crew! 2 preview
+# Go Crew! 2 family guide
+
+The [live game](https://go-crew-game.vercel.app/) runs release `9eeb4b1`. This guide covers the follow-up on the [development branch](https://github.com/ajschaye/go-crew-game/tree/go-crew-2). The [preview](https://go-crew-game-git-go-crew-2-ajschayes-projects.vercel.app/) may ask you to sign in. The single-file build opens offline on a computer and needs no account.
+
+## New in this preview
+
+- Pick either picture at the station. The crew prepares a hose and a bag while you choose.
+- Tap a route picture to start. During travel, the bottom strip shows the stops in order. Tap it to repeat the route. At a stop, use the yellow arrow or **Walk here** and tap the tool once you reach it.
+- Try **Crew Base → Fire station → Gear room** or **Crew Base → Airport → Terminal** or **Cabin**. Walk over to an item by tapping it or its matching button. **Outside** takes you back.
+- On later hard fires, match the shop, apartment and roof pictures before the window check. At later airports, follow the arrows to the line, then tap the hand to stop. Help passengers find the bus and inspect the plane before departure. Holiday missions have different jobs.
+- The game only records its own play surface for Replay. It never uses the microphone or camera. Leaving the level releases video clips. Your picture album keeps still images.
+
 
 ## Start at the bakery
 
@@ -35,7 +46,7 @@ Pick a picture, then tap the yellow **Crew Base** button below the two vehicles.
 | Free ride | Drive or fly without a finish line. **Stop** and **Home** take you back. |
 | Badges | Check personal milestones and collect a picture certificate for each vehicle and difficulty you finish. |
 | My gear | Select uniform color, airplane paint, engine number and steering feel. Missions unlock more choices. |
-| My album | Open a picture from the latest six completed jobs. Replay on the win screen shows a short sequence of stills. |
+| My album | Open a picture from the latest six completed jobs. Replay on the win screen plays silent highlights. Speed, reduced motion and browsers without video recording use stills. |
 
 Extra activities leave the original campaigns' level locks alone. The mission maker combines existing routes and jobs. It stores no user text.
 
@@ -60,7 +71,7 @@ Hold **Grown-ups** on the first screen. **More settings** includes touch-only st
 - Each website address has its own browser storage. A preview starts fresh. Progress on the live address stays there. The game reads earlier saves on the same address.
 - **Save backup** creates a local JSON file containing both pictures, settings, progress and game snapshots. **Restore backup** accepts this version's format and asks before replacing both slots. If saving the full album fails, the browser tries saving progress without pictures and displays a warning. Back up before closing the tab to keep those pictures. Keep that file private. Browser storage can be cleared by the operating system or private browsing.
 - Offline play uses the installed website cache. Open the game online and check for **Ready for offline play** in More settings before disconnecting. Close all windows using an older build to allow an update. If the browser removes the cache, reconnect once.
-- Existing lines retain their recorded voices. New instructions use an installed English speech voice when available. On devices without one, the new labels still appear. No accounts, microphone, camera, analytics or external speech service are needed.
+- The original recordings are unchanged. This preview adds 116 English voice clips and 11 sound effects. Custom phrases can use a local English system voice. On devices without one, the new labels still appear. No accounts, microphone, camera, analytics or external speech service are needed.
 
 ## Checking a release
 
@@ -88,4 +99,4 @@ For physical testing, try a cold launch on each family device, grant motion acce
 - `src/airfield.ts` handles the airport actors, baggage, stairs and belt. `src/streetCall.ts` builds the fire truck, street, balcony, crash and bystanders. `src/diagnostics.ts` calculates the local performance summary.
 - Equipment transfers, the hose and protective gear live in `src/equipment.ts`. The partner’s routes and assistance live in `src/partner.ts`.
 - The build separates Three.js from game code and generates a content-versioned cache in `dist/sw.js`. It serves only bundled assets and supports audio range requests. Serve the site at the root of an HTTPS origin or on localhost.
-- The title illustration is generated artwork. The playable scenes use real-time Three.js models. All existing music and voice files remain intact.
+- The first screen combines a custom illustrated logo, picture portraits and a live station scene. An illustrated backdrop appears during loading. The playable scenes use real-time Three.js models. All existing music and voice files remain intact.

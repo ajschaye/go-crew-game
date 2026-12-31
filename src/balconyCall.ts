@@ -23,13 +23,22 @@ export function balconyCall(
   const { x, y } = job.balcony!;
   state.balcony = new Vector3(x, y, WALL_Z + 0.65);
   const parts = new Group();
+  const high = y > 9;
+  const shade = extra.petSafe || activity === 'pet' ? paint('#247c6a') : paint('#96403b');
+  if (high || activity === 'pet') {
+    const cover = box(3.1, 0.095, 1.67, shade, x, y + 2.56, WALL_Z + 0.81);
+    cover.rotation.x = 0.12;
+    parts.add(cover, box(3.1, 0.2, 0.07, shade, x, y + 2.38, WALL_Z + 1.6));
+    for (const s of [-1, 1]) parts.add(box(0.07, 2.5, 0.07, shade, x + s * 1.21, y + 1.2, WALL_Z + 1));
+  } else for (const s of [-1, 1]) parts.add(box(0.54, 0.37, 0.52, shade, x + s * 1.25, y + 0.18, WALL_Z + 0.66));
   const [slab, iron] = [paint('#aaa499', 0.9), paint('#1f2226', 0.55, 0.4)];
   parts.add(
     box(2.3, 0.16, 1.3, slab, x, y - 0.08, WALL_Z + 0.65),
     box(1.1, 2.1, 0.08, paint('#120f0d', 1), x, y + 1.05, WALL_Z + 0.03),
   );
   for (const end of [-1.1, 1.1])
-    for (const high of [0.45, 0.9]) parts.add(box(0.04, 0.04, 1.25, iron, x + end, y + high, WALL_Z + 0.65));
+    for (const high of y > 9 ? [0.22, 0.45, 0.68, 0.9] : [0.45, 0.9])
+      parts.add(box(0.04, 0.04, 1.25, iron, x + end, y + high, WALL_Z + 0.65));
   // The front rail has a gap to step through.
   for (const side of [-0.85, 0.85])
     for (const high of [0.45, 0.9]) parts.add(box(0.5, 0.04, 0.04, iron, x + side, y + high, WALL_Z + 1.27));

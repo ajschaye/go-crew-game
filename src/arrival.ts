@@ -1,3 +1,4 @@
+import { passBy } from './footwork.ts';
 import type { Wayfinder } from './wayfinder.ts';
 import { RescueCamera } from './rescueCamera.ts';
 import { Airfield, DOOR } from './airfield.ts';
@@ -152,6 +153,7 @@ export class Arrival {
     let dragged = false;
     const down = (e: PointerEvent) => {
       if (!this.active) return;
+      if (this.tapEquipment(e) || this.extra.waiting(this.job)) return;
       this.touching = e.pointerId;
       if (this.thumb && this.job.mode !== 'spray') {
         dragged = false;
@@ -201,19 +203,67 @@ export class Arrival {
 
   /** A touch on the ground says where to walk. With the hose on, it says where the water goes. */
   activate?: () => void;
+  private demoUntil = 0;
+  private restoreMove = 'idle';
+  private entry = 0;
+  private assistance = new Vector3();
+  private rail = new Vector3();
+  showHow(id: StepId) {
+    if (!this.demoUntil) this.restoreMove = this.partner.rest.move;
+    this.demoUntil = 1.9;
+    this.partner.attention = this.crew;
+    this.partner.rest.face = Math.atan2(
+      this.crew.position.x - this.partner.position.x,
+      this.crew.position.z - this.partner.position.z,
+    );
+    this.partner.rest.move = id === 'bags' || id === 'load' ? 'lift' : id === 'aid' ? 'kneel' : 'use';
+  }
+  private hitPoint = new Vector3();
+  private touchRay = new Raycaster();
+  private touchXY = new Vector2();
+  private impact = new Vector3();
+  private wallPlane = new Plane(new Vector3(0, 0, 1), -WALL_Z);
+  private nearObject(e: PointerEvent, x: number, y: number, z: number) {
+    const p = this.hitPoint.set(x, y, z).project(this.camera);
+    return Math.abs(((p.x + 1) * innerWidth) / 2 - e.clientX) < 82 && Math.abs(((1 - p.y) * innerHeight) / 2 - e.clientY) < 82;
+  }
+  private tapEquipment(e: PointerEvent) {
+    const job = this.job,
+      step = current(job);
+    if (this.extra.waiting(job)) {
+      const target = this.extra.location(job);
+      return !!target && this.nearObject(e, ...target) && this.extra.tapTool(job);
+    }
+    if (!step || !this.isNear() || !this.activate || (job.hard && (step.id === 'bags' || step.id === 'load'))) return false;
+    const targets: Partial<Record<StepId, [number, number, number]>> = {
+      off: [DOOR.x, DOOR.y + 0.8, DOOR.z],
+      close: [DOOR.x, DOOR.y + 0.8, DOOR.z],
+      ramp: [-5, 1.45, 1.15],
+      on: [-10.5, 1, 4.65],
+      door: [3.2, 0.85, -1.6],
+      help: [3.22, 1.15, -1.65],
+      save: [this.balcony?.x ?? -1.25, (this.balcony?.y ?? 4) + 1, this.balcony?.z ?? WALL_Z],
+      bucket: [BUCKET.x, 1, BUCKET.z],
+      aid: [SEAT.x, 1, SEAT.z],
+    };
+    const target = targets[step.id] ?? ([step.at.x, 1.28, step.at.z - 0.5] as [number, number, number]);
+    if (!this.nearObject(e, ...target)) return false;
+    this.activate();
+    return true;
+  }
   private point(e: PointerEvent): void {
-    const ray = new Raycaster();
+    const ray = this.touchRay;
     ray.setFromCamera(
-      new Vector2((e.offsetX / this.canvas.clientWidth) * 2 - 1, 1 - (e.offsetY / this.canvas.clientHeight) * 2),
+      this.touchXY.set((e.offsetX / this.canvas.clientWidth) * 2 - 1, 1 - (e.offsetY / this.canvas.clientHeight) * 2),
       this.camera,
     );
-    const hit = new Vector3();
+    const hit = this.impact;
     if (this.job.mode === 'spray') {
-      if (ray.ray.intersectPlane(new Plane(new Vector3(0, 0, 1), -WALL_Z), hit)) this.job.aim = { x: hit.x, y: Math.max(0.3, hit.y) };
+      if (ray.ray.intersectPlane(this.wallPlane, hit)) this.job.aim = { x: hit.x, y: Math.max(0.3, hit.y) };
     } else if (this.job.mode === 'walk') {
       const target = current(this.job)?.at;
       if (target) {
-        const screen = new Vector3(target.x, 1, target.z).project(this.camera);
+        const screen = this.hitPoint.set(target.x, 1, target.z).project(this.camera);
         if (
           Math.abs(((screen.x + 1) * innerWidth) / 2 - e.clientX) < 70 &&
           Math.abs(((1 - screen.y) * innerHeight) / 2 - e.clientY) < 100
@@ -255,6 +305,10 @@ export class Arrival {
       if (this.extra.waiting(job)) job.moving = false;
       const working = job.mode === 'act';
       const step = current(job);
+      if (dt > 0 && job.mode === 'watch' && (step?.id === 'bucket' || step?.id === 'save'))
+        sounds.hydraulics(step.id === 'bucket' ? -0.36 : 0.23);
+      if (dt > 0 && job.mode === 'spray' && job.aim) sounds.pumping();
+      if (dt > 0 && job.mode === 'watch' && (step?.id === 'ramp' || step?.id === 'bags')) sounds.rollingCart();
       const count = job.count;
       const waiting = this.extra.waiting(job);
       this.extra.update(job, dt);
@@ -269,18 +323,30 @@ export class Arrival {
     this.ladder?.update(dt);
     const step = current(job);
     if (this.active && this.seen !== job.index) {
+      this.demoUntil = 0;
       this.seen = job.index;
       if (step) this.help(step);
     }
     const aboard = this.aboard();
     if (aboard) crew.position.copy(this.ladder!.standAt(-1));
     else crew.position.set(job.x, 0, job.z);
+    // Step down from the curb-side cab, without delaying the first tap.
+    this.entry = job.moving || job.index !== 0 || calm() || job.kind === 'airport' ? 1 : Math.min(1, this.entry + dt * 0.68);
+    if (this.entry < 1) {
+      const u = this.entry * this.entry * (3 - 2 * this.entry);
+      crew.position.set(
+        -11.09 + (job.x + 11.09) * u,
+        0.67 * Math.max(0, 1 - 5 * this.entry),
+        -0.91 + (job.z + 0.91) * Math.min(1, this.entry * 2),
+      );
+      crew.face = 1.36 * Math.min(1, this.entry * 3);
+    }
     if (job.moving) crew.face = job.face;
     if (aboard && job.mode !== 'act') crew.face = step?.id === 'save' && job.mode === 'watch' ? 0.4 : Math.PI;
     if (job.mode === 'act' && step) this.faceWork(step.id);
     if (job.mode === 'spray') crew.face = job.aim ? Math.atan2(job.aim.x - job.x, WALL_Z - job.z) : Math.PI;
     crew.play(
-      job.moving
+      job.moving || this.entry < 1
         ? 'run'
         : job.mode === 'act'
           ? step!.id === 'aid'
@@ -307,7 +373,18 @@ export class Arrival {
             : this.balcony && !this.follows
               ? 'wave'
               : 'idle';
-    this.partner.gesture = job.mode === 'done' ? 'wave' : job.mode === 'walk' && job.time > 4 && !this.isNear() ? 'point' : 'idle';
+    if (this.demoUntil > 0) {
+      this.demoUntil = Math.max(0, this.demoUntil - dt);
+      if (!this.demoUntil) this.partner.rest.move = this.restoreMove;
+    }
+    this.partner.gesture =
+      this.demoUntil > 0
+        ? 'idle'
+        : job.mode === 'done'
+          ? 'wave'
+          : job.mode === 'walk' && job.time > 4 && !this.isNear()
+            ? 'point'
+            : 'idle';
     if (this.partner.gesture === 'point' && step)
       this.partner.rest.face = Math.atan2(step.at.x - this.partner.position.x, step.at.z - this.partner.position.z);
     this.partner.update(dt);
@@ -315,8 +392,37 @@ export class Arrival {
       const delta = this.partner.position.x < crew.position.x ? -1 : 1;
       this.partner.position.x += delta * Math.min(0.6, dt * 2.7);
     }
-    for (const p of this.people) p.update(dt);
-    if (this.friend) this.friend.update(dt);
+    for (const p of this.people) {
+      if (!p.visible) continue;
+      const queued =
+        job.kind === 'airport' &&
+        p.path.length &&
+        this.people.some((other) => {
+          if (p === other || !other.visible || !other.path.length || p.position.distanceToSquared(other.position) > 0.52) return false;
+          const point = p.path[0]!;
+          return (
+            (point.x - p.position.x) * (other.position.x - p.position.x) +
+              (point.z - p.position.z) * (other.position.z - p.position.z) >
+            0.03
+          );
+        });
+      if (!queued && p.path.length) {
+        passBy(p, crew, dt);
+        passBy(p, this.partner, dt);
+        for (const other of this.people) if (!other.path.length) passBy(p, other, dt);
+      }
+      p.update(queued ? 0 : dt);
+    }
+    if (this.friend) {
+      this.friend.concern = !this.follows && job.mode !== 'done' && !aboard;
+      this.friend.update(dt);
+      if (this.follows && this.friend.position.distanceTo(crew.position) < 1.29 && job.mode !== 'act') {
+        this.assistance.lerpVectors(this.friend.position, crew.position, 0.5);
+        this.assistance.y += 0.98;
+        crew.reachFor('L', this.assistance);
+        this.friend.reachFor('R', this.assistance);
+      }
+    }
     for (const update of this.updates) update(seconds, dt);
     this.flames.forEach((f, n) => {
       f.visible = !!job.fires[n];
@@ -502,10 +608,44 @@ export class Arrival {
         return;
       }
       t = Math.min(1, t + dt * 0.8);
-      friend.position.lerpVectors(from, this.ladder!.standAt(1), t);
-      friend.play(t < 1 ? 'walk' : 'idle');
+      const dest = this.ladder!.standAt(1, this.rail);
+      const step = current(this.job);
+      const out =
+        step?.id === 'save' && this.job.mode === 'watch'
+          ? Math.max(0, Math.min(1, (this.job.time - (step.watch ?? 7) + 0.96) / 0.96))
+          : 0;
+      friend.position.lerpVectors(from, dest, t * t * (3 - 2 * t));
+      friend.position.y += Math.sin(t * Math.PI) * 0.16;
+      if (t < 1) {
+        this.assistance.lerpVectors(this.crew.position, friend.position, 0.5);
+        this.assistance.y += 1.17;
+        this.crew.reachFor('L', this.assistance);
+        friend.reachFor('R', this.assistance);
+      } else if (out > 0) {
+        const s = out * out * (3 - 2 * out);
+        friend.position.x += (BUCKET.x + 0.9 - friend.position.x) * s;
+        friend.position.z += (BUCKET.z + 1.1 - friend.position.z) * s;
+        friend.position.y = friend.position.y * (1 - s) + 0.09 * Math.sin(out * Math.PI);
+        this.assistance.lerpVectors(this.partner.position, friend.position, 0.5);
+        this.assistance.y += 1.08;
+        this.partner.reachFor('R', this.assistance);
+        friend.reachFor('L', this.assistance);
+      } else {
+        const bucket = this.ladder!.bucket;
+        friend.reachFor('R', bucket.localToWorld(this.rail.set(0.16, 1, 0.47)));
+        friend.reachFor('L', bucket.localToWorld(this.rail.set(0.62, 1, 0.47)));
+      }
+      friend.play(t < 1 || out > 0 ? 'walk' : 'idle');
       if (t < 1 || sent) return;
       sent = true;
+      this.partner.go(
+        [
+          { x: -3.3, z: 1.06 },
+          { x: BUCKET.x + 1.74, z: BUCKET.z + 1.14 },
+        ],
+        'use',
+        -1.58,
+      );
       this.ladder!.moveTo(new Vector3(BUCKET.x, 0.1, BUCKET.z));
     });
   }

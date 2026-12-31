@@ -18,7 +18,8 @@ export function crashCall(
   extra: { cleared: boolean },
   updates: ((t: number, dt: number) => void)[],
 ) {
-  const one = vehicle('sedan', ['paint'], '#27507f');
+  const colour = ['#27507f', '#b83c2b', '#437161', '#63529a'][level % 4]!;
+  const one = vehicle('sedan', ['paint'], colour);
   one.position.set(3.3, 0, -2.62);
   one.rotation.y = Math.PI / 2;
   const two = vehicle(level % 2 ? 'suv' : 'taxi', ['paint'], level % 2 ? '#c9ccce' : '#fbbb17');
@@ -26,8 +27,8 @@ export function crashCall(
   two.rotation.y = -0.49 - (level % 4) * 0.11;
   const smoke = new Smoke(8, 0.55, '#c3c8cc');
   smoke.position.set(1.1, 0.95, -2.7);
-  dent(one);
-  dent(two);
+  dent(one, ((level % 3) - 1) * 0.48, 0.72 + level * 0.052);
+  dent(two, -0.4 + (level % 5) * 0.21, 0.78 + (level % 3) * 0.1);
   if (activity === 'family') {
     const parent = new Person('man', 5.6, -0.7, -1.5),
       child = new Person('girl', 6.25, -0.41, -1.5);
@@ -85,12 +86,12 @@ export function crashCall(
   scene.add(bake(bits));
 
   // The door: a panel on a hinge, with the dark inside of the car behind it.
-  const skin = vehicle('sedan', ['paint'], '#27507f').children.find((o) => o.userData.own === 'paint') as Mesh;
+  const skin = vehicle('sedan', ['paint'], colour).children.find((o) => o.userData.own === 'paint') as Mesh;
   const side = -1.655;
   const hole = new Mesh(new BoxGeometry(0.94, 0.62, 0.02), new MeshStandardMaterial({ color: '#08090a', roughness: 1 }));
   hole.position.set(3, 0.62, side - 0.035);
   const door = new Group();
-  const panel = new Mesh(new BoxGeometry(0.98, 0.6, 0.05), skin.material);
+  const panel = new Mesh(new BoxGeometry(0.98, 0.6, 0.05, 12, 8, 1), skin.material);
   panel.position.set(0.49, 0.62, 0);
   const handle = box(0.17, 0.03, 0.03, paint('#d5d8db', 0.2, 1), 0.82, 0.78, 0.035);
   door.add(panel, handle);
@@ -100,9 +101,32 @@ export function crashCall(
   const sparks = new Smoke(6, 0.09, '#ffd27a');
   sparks.position.set(3.45, 0.7, side + 0.1);
   scene.add(sparks);
+  const metal = panel.geometry.getAttribute('position');
+  const original = metal.array.slice();
+  let folded = -1;
+  const cutIndex = job.steps.findIndex((s) => s.id === 'door');
   let open = 0;
   updates.push((seconds, dt) => {
     const cutting = job.mode === 'act' && current(job)?.id === 'door';
+    const step = job.steps[cutIndex]!;
+    const bent =
+      job.index > cutIndex
+        ? 1
+        : job.index < cutIndex
+          ? 0
+          : Math.min(1, (job.count + (cutting ? job.time / step.secs : 0)) / (step.times ?? 1));
+    if (folded !== bent) {
+      folded = bent;
+      for (let i = 0; i < metal.count; i++) {
+        const x = original[i * 3]!,
+          y = original[i * 3 + 1]!;
+        const crease = Math.max(0, 1 - Math.abs(x - 0.26 + y * 0.26) * 4.8);
+        metal.setZ(i, original[i * 3 + 2]! + crease * (0.046 - 0.018 * (level % 3) - 0.18 * bent));
+      }
+      metal.needsUpdate = true;
+      panel.geometry.computeVertexNormals();
+    }
+    sparks.position.y = 0.92 - bent * 0.55;
     sparks.update(seconds * 9, cutting ? 1 : 0);
     if (job.index > job.steps.findIndex((s) => s.id === 'door')) open = Math.min(1, open + dt * 1.6);
     door.rotation.y = -1.25 * open * (2 - open) + (cutting ? Math.sin(seconds * 40) * 0.012 : 0);

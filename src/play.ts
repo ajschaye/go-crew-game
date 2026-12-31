@@ -1,3 +1,6 @@
+import { insideTunnel, contactSound } from './road.ts';
+import { symbols, demonstrations, tasks } from './routes.ts';
+import { graduation } from './insignia.ts';
 import { Wayfinder } from './wayfinder.ts';
 import { matchingButtons } from './guidance.ts';
 import { carX } from './traffic.ts';
@@ -42,6 +45,7 @@ const NO_TILT = 'No tilt here. Hold the left or right side of the screen to stee
 
 type Options = {
   skin: SkinId;
+  picture: import('./save.ts').Picture;
   level: number;
   mode: Mode;
   settings: Settings;
@@ -83,6 +87,7 @@ export class Play {
   }
   private score = { people: 0, flights: 0, fires: 0 };
   private lastRoad = -1;
+  private lastContact = -1;
   private lastAmbient = -1;
   private gear = 0;
   private lastRain = 0;
@@ -101,6 +106,27 @@ export class Play {
   private toldGoal = false;
   private notice = h('p', { class: 'notice' });
   private lives = h('output', { class: 'status lives' });
+  private route = h('button', { class: 'trip-map', label: 'My route' });
+  private routeLeg = 0;
+  private itinerary() {
+    if (this.tour || this.routeLeg === this.drive.leg) return;
+    this.routeLeg = this.drive.leg;
+    const { skin, level, trip } = this.o;
+    const calls = Array.from({ length: this.drive.level.stops }, (_, i) => callFor(skin, level, i + 1, trip));
+    const place = routes[skin][level - 1]!;
+    const request = calls.map((k) => STOPS[k]).join(' · ');
+    this.route.onclick = () => radio(place + '. ' + request);
+    this.route.replaceChildren(
+      h('b', {}, place),
+      ...calls.map((k, i) =>
+        h(
+          'span',
+          { class: i + 1 === this.drive.leg ? 'here' : i + 1 < this.drive.leg ? 'visited' : '' },
+          i + 1 < this.drive.leg ? '✓' : tasks[k],
+        ),
+      ),
+    );
+  }
   private goal = h('output', { class: 'status goal' });
   private hud: HTMLElement;
   private pointer = new Wayfinder(() => this.walkToCircle());
@@ -168,6 +194,7 @@ export class Play {
     this.deck.append(h('b', {}, 'GO CREW'), h('output', {}));
     this.controls.append(
       view,
+      ...(this.tour ? [] : [this.route]),
       action(o.skin === 'truck' ? 'Horn' : 'Chime', o.skin === 'truck' ? sounds.horn : sounds.chime, 'chip', '📣'),
     );
     this.task = h('div', { class: 'task' });
@@ -176,6 +203,13 @@ export class Play {
     this.bubble.hidden = this.ring.hidden = true;
     // A tap on the words says them again.
     this.bubble.addEventListener('click', () => this.line && this.talk(this.line));
+    this.goal.tabIndex = 0;
+    this.goal.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.goal.click();
+      }
+    };
     this.goal.addEventListener('click', () => {
       if (!this.arrival) {
         radio(this.tour ? (this.goal.textContent ?? '') : this.drive.tanks + ' of ' + this.drive.level.tanks);
@@ -183,7 +217,10 @@ export class Play {
       }
       const step = this.arrival && current(this.arrival.job);
       if (this.arrival?.extra.waiting(this.arrival.job)) radio(this.goal.textContent ?? '');
-      else if (step) void speak(step.word);
+      else if (step) {
+        void speak(step.word);
+        if (this.arrival.isNear()) this.arrival.showHow(step.id);
+      }
     });
     o.ui.replaceChildren(
       this.curtain,
@@ -216,6 +253,7 @@ export class Play {
     const mine = ++this.run;
     this.panel.hidden = true;
     this.hud.hidden = false;
+    this.itinerary();
     this.say('Get ready...');
     if (!this.toldGoal) {
       if (skin === 'truck') sounds.dispatch();
@@ -260,7 +298,8 @@ export class Play {
           : call === 'fire' && this.o.level === 1
             ? 'Fire at the bakery!'
             : STOPS[call] + ' · ' + place;
-        this.tell(title, mine);
+        // Keep the steering instruction in place until the first gesture.
+        if (this.notice.textContent !== NO_TILT) this.tell(title, mine);
         if (this.challenge && this.drive.leg === 1) radio('Try to collect the first three in a row!');
       }, 3900);
     }
@@ -291,7 +330,7 @@ export class Play {
     this.arrival = null;
     this.o.ui.classList.remove('at-stop');
     quiet();
-    this.memories.close();
+    this.memories.dispose();
     this.view.dispose();
   }
 
@@ -307,10 +346,14 @@ export class Play {
     if (this.driving) {
       const truck = this.o.skin === 'truck',
         d = this.drive;
+      if (!truck && d.distance - d.legStart > 3 && d.distance - d.legStart < 18) sounds.takeoff();
       if (truck && Math.floor(d.speed / 7) > this.gear) sounds.gear();
       this.gear = Math.floor(d.speed / 7);
-      if (seconds > this.lastRoad) {
-        if (truck) sounds.roll(Math.floor(d.distance / 22) % 3);
+      const contact = truck ? contactSound(d.x, d.distance, d.level.weather === 'rain') : 0;
+      const seam = contact === 2 && this.lastContact !== 2;
+      this.lastContact = contact;
+      if ((seam || seconds > this.lastRoad) && d.speed > 0.5) {
+        if (truck) sounds.roll(contact);
         else sounds.rush(d.distance - d.legStart < 45 ? 0.16 : 0.045);
         this.lastRoad = seconds + (truck ? 0.66 : 1);
       }
@@ -331,7 +374,7 @@ export class Play {
       const fast = scene.active && scene.job.mode === 'watch' ? (this.quick ? 7 : scene.job.kind === 'airport' ? 1.85 : 1) : 1;
       for (let i = 1; i < fast; i++) scene.advance(seconds, dt * Math.min(1, fast - i));
       scene.frame(renderer, seconds, dt, aspect);
-      if (scene.active || (scene.job.mode === 'done' && this.panel.hidden))
+      if (dt > 0 && (scene.active || scene.job.mode === 'done'))
         this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
       this.guide(elapsed);
       scene.pointToCircle(this.pointer);
@@ -340,7 +383,7 @@ export class Play {
       return;
     }
     // The sensor can start late. Tilt takes over as soon as it does.
-    if (steering.mode === 'tilt' && this.notice.textContent === NO_TILT) this.say('');
+    if (this.notice.textContent === NO_TILT && (steering.mode === 'tilt' || Math.abs(steering.value.amount) > 0.05)) this.say('');
     if (this.driving) {
       const { drive } = this;
       // A long pause between frames must not jump the vehicle through another.
@@ -376,7 +419,8 @@ export class Play {
     }
     this.showStatus();
     this.view.draw(renderer, this.drive, seconds, aspect);
-    if (this.driving && !this.tour && this.drive.time < 4) this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame);
+    if (this.driving && !this.tour && this.drive.time < 4)
+      this.memories.capture(this.o.canvas, seconds, renderer.info.render.frame, false);
     if (!this.deck.hidden)
       set(
         this.deck.lastElementChild as HTMLElement,
@@ -397,7 +441,7 @@ export class Play {
         {
           tune: waiting ? null : skin,
           siren: truck && !waiting ? 1 : 0,
-          enclosed: truck && [6, 9, 10].includes(this.o.level) && drive.distance % 66 > 32 && drive.distance % 66 < 48,
+          enclosed: truck && insideTunnel(this.o.level, drive.distance),
           engine: {
             kind: skin,
             speed: driving ? Math.min(1, drive.speed / 28) : 0,
@@ -508,9 +552,10 @@ export class Play {
     const { skin, level, canvas, mode, settings } = this.o;
     const kind = callFor(skin, level, this.drive.leg, this.o.trip);
     this.controls.hidden = this.deck.hidden = true;
-    if (skin === 'truck') sounds.brake();
-    else radio('Welcome to ' + routes.plane[this.o.level - 1] + '. Ground crew ready.');
-    void speak(STOPS[kind]);
+    if (skin === 'truck') {
+      sounds.brake();
+      void speak(STOPS[kind]);
+    } else radio('Welcome to ' + routes.plane[this.o.level - 1] + '. Ground crew ready.');
     this.hud.hidden = true;
     const mine = this.run;
     const there = await this.behindCurtain(async () => {
@@ -620,7 +665,8 @@ export class Play {
       if (job.mode === 'watch' && step.after) this.talk(step.after);
       this.quick = false;
       const sort = job.hard && (step.id === 'bags' || step.id === 'load');
-      this.task.replaceChildren(...(near ? [button(step.word, act, { class: 'red big act', quiet: true })] : []));
+      this.task.replaceChildren(...(near ? [button(step.word, act, { class: 'red big act', quiet: true, label: step.word })] : []));
+      if (near) (this.task.firstElementChild as HTMLElement).dataset.tool = symbols[step.id];
       if (near && sort) {
         const goal = bagTag(job);
         set(this.goal, '🧳 ' + goal + ' → ?');
@@ -671,7 +717,10 @@ export class Play {
       else if (job.mode === 'walk') {
         const choices = this.task.querySelectorAll('button');
         if (choices.length === 1) choices[0]!.classList.add('show-me');
-        this.talk(step.line);
+        if (choices.length === 1) {
+          arrival.showHow(step.id);
+          radio(demonstrations[step.id]);
+        } else this.talk(step.line);
       }
     }
   }
@@ -697,6 +746,7 @@ export class Play {
     await new Promise((done) => setTimeout(done, THANKS_MS));
     if (mine !== this.run) return;
     this.say('');
+    this.memories.cut();
     leaveStop(this.drive);
     if (this.drive.phase === 'finished') {
       this.win();
@@ -755,12 +805,19 @@ export class Play {
           : '🏆 No hits!';
     this.ask([
       heading('You did it!', shown),
+      ...(this.o.level === 10 && !this.o.trip ? [graduation(this.o.picture, this.o.skin, this.o.mode === 'hard')] : []),
       h('p', { class: 'medal' }, award + (this.firstThree === 3 ? '  🎯 First three in a row!' : '')),
       ...next,
       ...(this.memories.photo ? [action('Replay', () => this.memories.show(this.o.ui), 'chip', '▶')] : []),
       this.homeButton(),
     ]);
-    void speak('You did it!');
+    radio(
+      this.o.skin === 'plane'
+        ? this.o.level === 10
+          ? 'You earned your wings!'
+          : 'Great flying, Captain!'
+        : ['You brought everyone home!', 'What a team!', 'Well done, firefighter!'][this.o.level % 3]!,
+    );
   }
 
   private lose(): void {
@@ -773,6 +830,7 @@ export class Play {
         this.deck.hidden = true;
         this.firstThree = 0;
         this.score = { people: 0, flights: 0, fires: 0 };
+        this.memories.dispose();
         this.memories = new Highlights();
         this.drive = this.fresh();
         this.view = new DriveView(this.o.skin, this.o.level, this.drive.level.weather, false, this.o.trip);
@@ -797,6 +855,7 @@ export class Play {
 
   private stop(): void {
     this.run++;
+    this.memories.cut();
     this.pointer.hide();
     if (this.arrival) this.arrival.active = false;
     this.task.hidden = true;

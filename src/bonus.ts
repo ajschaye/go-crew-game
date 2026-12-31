@@ -1,3 +1,5 @@
+import { freight } from './freight.ts';
+import { assignments } from './routes.ts';
 import { Person } from './person.ts';
 import { matchingButtons } from './guidance.ts';
 import type { Season, Trip } from './crew.ts';
@@ -21,6 +23,31 @@ export class Assignment {
     return this.completed.size;
   }
   parked = false;
+  guideSteps = 0;
+  get guided() {
+    return this.guideSteps / 3;
+  }
+  escorted = false;
+  private direct?: () => void;
+  location(job: Job): [number, number, number] | undefined {
+    const point: Record<string, [number, number, number]> = {
+      'Fill the tank': [1.2, 1.15, 5.3],
+      'Move the stairs': [-10.34, 1.42, 1.54],
+      'Hook up the hose': [-1.76, 0.73, -5.2],
+      'Start the pump': [-9.55, 0.9, -0.91],
+      'Check the cones': [0.2, 0.4, 0.9],
+      'Move the tree': [5.9, 0.5, -1],
+      'Close the cargo door': [-5, 2.36, -1.55],
+      'Give the all clear': [-10.3, 1.6, 1.5],
+      'Check the windows': [3.75, 5, -8],
+    };
+    return point[this.active(job)?.label ?? ''];
+  }
+  tapTool(job: Job) {
+    if (!this.active(job) || !this.direct || this.busy) return false;
+    this.direct();
+    return true;
+  }
   needsStairs = false;
   stairsReady = false;
   departing = false;
@@ -49,12 +76,30 @@ export class Assignment {
   ];
   private filter = false;
   constructor(scene: Scene, job: Job, level: number, activity?: Trip['activity'], leg = 1, season?: Season) {
+    const plan = assignments(level);
     scene.add(this.tools);
     const add = (id: string, extra: Omit<Extra, 'at'>) => {
       const at = job.steps.findIndex((s) => s.id === id);
       if (at >= 0) this.events.push({ at, ...extra });
     };
-    if (job.kind === 'fire' && level >= 4)
+    if (job.kind === 'fire' && job.hard && level >= 7) {
+      // The signs match each room. A wrong choice never restarts the mission.
+      for (const [name, icon] of [
+        ['shop', '🥐'],
+        ['apartment', '🪟'],
+        ['roof', '🏠'],
+      ] as const) {
+        this.events.push({
+          at: job.steps.length,
+          label: 'Check the ' + name + ' ' + icon,
+          icon,
+          choices: ['🪟', '🏠', '🥐'],
+          match: icon,
+          action: sounds.chime,
+        });
+      }
+    }
+    if (job.kind === 'fire' && plan.hydrant)
       this.events.push({
         at: job.steps.length,
         icon: '🔎',
@@ -92,7 +137,7 @@ export class Assignment {
         },
       });
     if (job.kind === 'airport') {
-      if (level >= 5 && season !== 'Holiday') {
+      if (plan.parcel && season !== 'Holiday') {
         const cart = new Group();
         const items = [
           ['🧸', '🧢', '⚽'],
@@ -116,14 +161,14 @@ export class Assignment {
           }
         const tag = lettering(target, '#123865', 0.99, 0.99);
         tag.position.set(0, 1.15, 0.41);
-        cart.add(tag);
+        cart.add(tag, freight(target));
         cart.position.set(-5.85, 0, 6.4);
         cart.visible = false;
         this.cart = cart;
         this.tools.add(cart);
         add('ramp', { label: name, choices, match: target, icon: target, action: sounds.chime });
       }
-      if (level >= 2) {
+      if (plan.fuel) {
         const ground = new Group();
         const front = box(2.3, 1.55, 2.3, gold, 0, 1.32, 0.7);
         ground.add(front, box(2.34, 0.61, 2.33, navy, 0, 1.57, 0.7), box(2.4, 0.32, 6.6, navy, 0, 0.66, -1.32));
@@ -181,18 +226,36 @@ export class Assignment {
           },
         });
       }
-      if (level >= 4)
+      if (plan.gate)
         add('off', {
           icon: '🛬',
           label: 'Park at gate ' + level,
           match: String(level),
           choices: [String((level % 10) + 1), String(((level + 3) % 10) + 1), String(level)].sort(),
           action: () => {
-            this.parked = true;
+            this.parked = !plan.guide || season === 'Holiday';
             sounds.brake();
           },
         });
-      if (season !== 'Holiday' && [2, 4, 6, 8, 9, 10].includes(level)) {
+      if (plan.guide && season !== 'Holiday') {
+        for (let i = 0; i < 3; i++) {
+          const last = i === 2;
+          const arrow = last ? '✋' : '◀';
+          add('off', {
+            icon: arrow,
+            label: last ? 'Stop at the line ✋' : 'Guide left ' + arrow + '  ' + (i + 1) + ' / 2',
+            choices: ['◀', '✋', '▶'],
+            match: arrow,
+            action: () => {
+              this.guideSteps = i + 1;
+              this.parked = last;
+              if (last) sounds.brake();
+              else sounds.gear();
+            },
+          });
+        }
+      }
+      if (season !== 'Holiday' && plan.stairs) {
         this.needsStairs = true;
         add('off', {
           icon: '🪜',
@@ -203,7 +266,32 @@ export class Assignment {
           },
         });
       }
-      if (season !== 'Holiday' && level >= 3) {
+      if (plan.escort && season !== 'Holiday') {
+        add('off', {
+          icon: '🚌',
+          label: 'Show passengers the bus 🚌',
+          choices: ['✈️', '🚒', '🚌'],
+          match: '🚌',
+          action: () => {
+            this.escorted = true;
+            radio('Follow the crew to the bus.');
+          },
+        });
+      }
+      if (plan.inspect && season !== 'Holiday') {
+        for (const [item, icon] of [
+          ['wheel', '🛞'],
+          ['wing', '✈️'],
+        ] as const)
+          add('close', {
+            icon,
+            label: 'Check the ' + item + ' ' + icon,
+            choices: ['✈️', '🛞', '🧳'],
+            match: icon,
+            action: sounds.chime,
+          });
+      }
+      if (season !== 'Holiday' && plan.cargoDoor) {
         add('close', {
           icon: '🧳',
           label: 'Close the cargo door',
@@ -223,7 +311,7 @@ export class Assignment {
             },
           });
       }
-    } else if ((job.kind === 'fire' || job.kind === 'rescue') && level >= 4) {
+    } else if ((job.kind === 'fire' || job.kind === 'rescue') && plan.hydrant) {
       add('hose', {
         icon: '💧',
         label: 'Hook up the hose',
@@ -258,6 +346,7 @@ export class Assignment {
       this.pulse = 0;
       e.action();
     };
+    this.direct = e.match ? undefined : finish;
     const group = e.match
       ? matchingButtons(e.choices!, e.match, finish)
       : h('div', { class: 'sort' }, action(e.label, finish, 'red act', e.icon));
@@ -331,6 +420,7 @@ export class Assignment {
       this.tools.add(coupling, box(0.14, 0.24, 0.16, red, -1.47, 0.87, -5.2));
     }
     if (this.pulse === 1) {
+      this.direct = undefined;
       this.completed.add(assignment);
       this.fueling = false;
       this.busy = false;

@@ -56,7 +56,7 @@ function cart() {
   return g;
 }
 
-function commuter(n: number) {
+export function commuter(n: number) {
   const figure = new Group();
   const coat = paint(['#853a33', '#24517a', '#d69034', '#187958'][n % 4]!);
   const skin = paint(n % 2 ? '#a26948' : '#dda980');
@@ -235,7 +235,8 @@ export function landscape(land: Group, level: number, index: number, season: Sea
       g.add(oval(paint('#d5b581'), x, 0.36, z, 7, 1.4, 5), oval(paint('#649956'), x, 0.72, z, 6, 1.5, 4));
     }
   }
-  const peaks = level === 7 || level === 8 || level === 10;
+  const desert = level === 10 && index >= 1 && index <= 3 && !snow;
+  const peaks = level === 7 || level === 8 || (level === 10 && !desert);
   if (peaks)
     for (let i = 0; i < 12; i++) {
       const x = (i % 2 ? 1 : -1) * (53 + rand() * 55),
@@ -246,7 +247,7 @@ export function landscape(land: Group, level: number, index: number, season: Sea
         cylinder(white, 6, height * 0.26, x, height * 0.87 + 0.2, z, 0, 9),
       );
     }
-  if ([5, 9, 10].includes(level))
+  if (!desert && [5, 9, 10].includes(level))
     for (let i = 0; i < 30; i++) {
       const x = -39 - rand() * 55,
         z = -rand() * 60,

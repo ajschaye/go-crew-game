@@ -36,7 +36,7 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
     if (child.name.startsWith('fan_')) fans.push(pivot(child));
   }
   if (truck && prefs.quality !== 'Speed') wheels.forEach(tread);
-  const flash = new PointLight('#ff3e33', 12, 13, 1.55);
+  const flash = new PointLight('#ff3e33', 12, 23, 1.36);
   if (truck) {
     flash.position.set(0, 3.1, 2.9);
     if (prefs.quality !== 'Speed') ride.add(flash);
@@ -120,7 +120,7 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
       -yaw * (truck ? 0.014 : 0.016),
       roll - lean * (reduced ? 0.03 : truck ? 0.054 : 0.44),
     );
-    shadow.position.set(ride.position.x, 0.026 - height, 0);
+    shadow.position.y = 0.026 - height;
     shadow.visible = height < 2;
     for (const w of wheels) {
       w.rotation.order = 'YXZ';
@@ -144,5 +144,6 @@ export function runningGear(ride: Group, skin: SkinId, scene: Scene) {
         gear.position.y = 1.17 * (1 - gear.scale.y);
       }
     }
+    return shadow;
   };
 }

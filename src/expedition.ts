@@ -1,3 +1,4 @@
+import { Walkabout } from './walkabout.ts';
 import { companionSeat, finishDeck } from './cab.ts';
 import { instruments } from './vehicles.ts';
 import {
@@ -102,6 +103,7 @@ export class Outing {
 
   private tail?: Group;
   private drill?: Drill;
+  private room?: Walkabout;
   private visit = 0;
   private points: Vector3[] = [];
   private collected = new Set<number>();
@@ -243,6 +245,7 @@ export class Outing {
       'pointerdown',
       (e) => {
         if (this.paused || this.ended) return;
+        if (this.room) return this.room.tap(e.clientX, e.clientY, this.camera, this.walking!);
         if (this.drill) return this.drill.tap(e.clientX, e.clientY, this.camera);
         const point = new Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
         const ray = new Raycaster();
@@ -294,6 +297,43 @@ export class Outing {
         '👀',
       ),
     );
+    const rooms = new Map<string, Walkabout>();
+    const explore = (kind: 'station' | 'terminal' | 'cabin') => {
+      const saved = Array.from(this.task.childNodes);
+      const old = this.walking!.position.clone();
+      const actor = this.walking!;
+      const wasSeated = this.seated;
+      this.seat?.(false);
+      this.seated = false;
+      const room = (this.room = rooms.get(kind) ?? new Walkabout(kind));
+      rooms.set(kind, room);
+      room.group.visible = true;
+      this.scene.add(room.group);
+      this.world.visible = false;
+      actor.position.set(0, 0, 2.76);
+      actor.go([], 'idle', Math.PI);
+      this.tell('Tap to walk. Pick something to inspect.');
+      const exit = () => {
+        room.choose(-1, actor);
+        this.room = undefined;
+        room.group.visible = false;
+        this.world.visible = true;
+        actor.position.copy(old);
+        actor.go([]);
+        this.seated = wasSeated;
+        this.seat?.(this.seated);
+        this.task.replaceChildren(...saved);
+        this.tell(this.seated ? 'Tap to step out' : 'Find all three • ' + this.collected.size + ' / 3');
+      };
+      this.task.replaceChildren(
+        action('Outside', exit, 'chip', '‹'),
+        ...room.names.map((name, i) => action(name, () => room.choose(i, actor), 'chip', ['①', '②', '③'][i])),
+      );
+    };
+    this.task.append(
+      action(airport ? 'Terminal' : 'Gear room', () => explore(airport ? 'terminal' : 'station'), 'chip', airport ? '🎫' : '🧰'),
+    );
+    if (airport) this.task.append(action('Cabin', () => explore('cabin'), 'chip', '💺'));
   }
   private train?: HTMLButtonElement;
   private harbor() {
@@ -540,6 +580,7 @@ export class Outing {
     this.ended = true;
     this.panel.hidden = false;
     this.task.hidden = true;
+    this.highlights.cut();
     this.o.complete(this.highlights.photo);
     const bonus = this.train && !this.drill ? [this.train] : [];
     const next = this.o.route + 1;
@@ -565,7 +606,9 @@ export class Outing {
       this.drive.x = pos.x;
       this.camera.position.set(this.visit ? pos.x * 0.83 : 0, this.visit ? 3.6 : 7.4, this.visit ? 8 : Math.max(12.8, 14 / aspect));
       this.camera.lookAt(this.visit ? pos.x * 0.83 : 0, 1.1, 0.5);
-      if (this.seated) {
+      if (this.room) {
+        this.room.update(dt, this.walking, this.camera, (s) => this.tell(s));
+      } else if (this.seated) {
         this.seat?.(true, dt);
         this.camera.position.set(-1, 2, -2);
         const heading = -2.03 + this.glance;
@@ -598,6 +641,7 @@ export class Outing {
   pause() {
     if (this.ended || this.paused) return;
     void keepAwake(false);
+    this.highlights.cut();
     this.paused = true;
     this.o.steering.releaseAll();
     this.panel.hidden = false;
@@ -618,7 +662,7 @@ export class Outing {
     );
   }
   close() {
-    this.highlights.close();
+    this.highlights.dispose();
     this.signal.abort();
     this.o.steering.releaseAll();
     quiet();

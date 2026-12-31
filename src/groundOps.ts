@@ -41,6 +41,20 @@ export function rampTeam(scene: Scene, job: Job, level: number, extra: Assignmen
         y = 23 + 12 * Math.sin(i * 8);
       land.add(cylinder(silver, 18, y, px, y / 2, -68, 0, 8), cylinder(white, 6.4, y * 0.36, px, y * 0.825, -68, 0, 8));
     }
+  if (style === 'hub') {
+    for (let i = 0; i < 6; i++) {
+      const px = -34 + i * 13;
+      land.add(
+        box(12.9, 7, 6, glass, px, 3.5, -26),
+        box(13.1, 0.48, 8, silver, px, 7, -26),
+        box(0.56, 7, 0.57, white, px - 6.3, 3.5, -22.6),
+      );
+      const gate = lettering('GATE ' + (i + 1), '#ffe287', 3.7, 0.92);
+      gate.position.set(px, 5.72, -22.87);
+      land.add(gate);
+      for (let j = 0; j < 4; j++) land.add(box(3.04, 2.13, 0.18, glow('#ffd991'), px - 4.8 + j * 3.19, 3.3, -22.92));
+    }
+  }
   if (style === 'regional')
     land.add(box(18, 4.8, 8, white, -3, 2.4, -22), box(19, 0.57, 8.7, navy, -3, 5, -22), box(17, 2, 0.11, glass, -3, 3, -17.96));
   for (let i = 0; i < 35; i++) land.add(box(0.11, 0.11, 0.11, glow(i % 3 ? '#4fc3ff' : '#fff7b3'), i * 2 - 34, 0.11, -11));
@@ -68,11 +82,12 @@ export function rampTeam(scene: Scene, job: Job, level: number, extra: Assignmen
     radar.rotation.y = calm() ? 0 : t * 1.2;
     shuttle.position.set(((t * 4) % 86) - 43, 0, -13);
     catering.position.set(36 - ((t * 2.2) % 74), 0, -15.5);
-    if (extra.parked || !extra.waiting(job) || job.index > 0) parked = Math.min(1, parked + dt * 1.5);
+    const target = extra.parked || !extra.waiting(job) || job.index > 0 ? 1 : extra.guided;
+    parked = Math.min(target, parked + dt * 0.89);
     if (!extra.needsStairs || extra.stairsReady) moved = Math.min(1, moved + dt * 1.27);
-    const offset = distance * (1 - parked) ** 2;
+    const offset = distance * (1 - parked);
     plane.position.x = offset;
-    stairs.position.x = start.x - 2.7 * (1 - moved);
+    stairs.position.x = start.x - 2.7 * (1 - moved) - (extra.parked ? 0 : offset);
     guide.visible = (current(job)?.id === 'off' && extra.waiting(job)) || job.mode === 'done' || extra.departing;
     if (guide.visible) {
       guide.gesture = job.mode === 'done' ? 'wave' : 'point';

@@ -26,11 +26,13 @@ names = subprocess.run(
 
 out = ROOT / "public" / "voice"
 out.mkdir(parents=True, exist_ok=True)
-for old in out.glob("*.mp3"):
+for old in ([] if "--missing" in sys.argv else out.glob("*.mp3")):
     old.unlink()
 
 kokoro = Kokoro(sys.argv[1], sys.argv[2])
 for phrase, name, voice in json.loads(names):
+    if "--missing" in sys.argv and (out / f"{name}.mp3").is_file():
+        continue
     # A lone word sounds clipped without an ending.
     text = phrase if phrase[-1] in "!?." else phrase + "."
     text = text[0].upper() + text[1:]

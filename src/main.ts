@@ -6,7 +6,7 @@ import { progressKey } from './patrol.ts';
 import { Outing } from './expedition.ts';
 import { profile, kit, blank, prefs, calm, type Trip } from './crew.ts';
 import { NeutralToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
-import { selected, loadStaff, loadDrive, loadHeroes, loadPeople } from './assets.ts';
+import { prefer, selected, loadStaff, loadDrive, loadHeroes, loadPeople } from './assets.ts';
 import { loadVoice, setMusic, setSound } from './audio.ts';
 import { screenAngle, Steering } from './input/steering.ts';
 import { FEEL } from './input/tilt.ts';
@@ -48,12 +48,18 @@ function applySettings(): void {
 }
 applySettings();
 
+let lastLobby = -Infinity;
+let lobbyStalls = 0;
+let yieldLobby = 0;
 function show(screen: HTMLElement, only: SkinId | null = null): void {
   asked++;
   play?.close();
   play = null;
   showroom.only = only;
+  lastLobby = -Infinity;
+  yieldLobby = 0;
   ui.replaceChildren(screen);
+  if (!calm()) screen.animate([{ opacity: 0.55 }, { opacity: 1 }], { duration: 170 });
 }
 
 function who(): void {
@@ -102,7 +108,16 @@ function setup(): void {
 
 function pick(player: Player) {
   kit.wear = profile(player);
-  show(pickScreen(player, { pick: (skin) => levels(player, skin), back: who, base: () => club(player) }));
+  show(
+    pickScreen(player, {
+      pick: (skin) => {
+        prefer(skin);
+        levels(player, skin);
+      },
+      back: who,
+      base: () => club(player),
+    }),
+  );
 }
 
 function teammate(player: Player) {
@@ -194,6 +209,7 @@ let ready = false;
 let asked = 0;
 /** True once everything for a drive is here, unless the player has gone elsewhere meanwhile. */
 async function fetched(skin: SkinId): Promise<boolean> {
+  prefer(skin);
   const mine = ++asked;
   if (!ready) {
     show(loadingScreen(), skin);
@@ -225,6 +241,7 @@ async function start(player: Player, skin: SkinId, level: number, trip?: Trip): 
   const partner = trip?.activity === 'team' ? teammate(player) : undefined;
   const members = partner ? [player, partner] : [player];
   play = new Play({
+    picture: player.picture,
     team: trip?.activity === 'team' ? [PICTURES[player.picture], partner ? PICTURES[partner.picture] : '🤝'] : undefined,
     driver: (leg) => {
       steering.feel = profile(members[(leg - 1) % members.length]!).feel ?? save.settings.feel;
@@ -378,7 +395,24 @@ requestAnimationFrame(function frame(now) {
     play.frame(renderer, now / 1000, elapsed, aspect);
     canvas.dataset.x = play.drive.x.toFixed(2);
   } else {
-    if (!ui.querySelector('.launch,.setup,.base,.pictures,.grown-ups')) showroom.draw(renderer, calm() ? 0 : now / 1000, aspect);
+    const launch = ui.querySelector('.launch');
+    if (!ui.querySelector('.setup,.base,.pictures,.grown-ups') && (!launch || showroom.ready)) {
+      // Leave idle frames for touch events if drawing both bays stalls the browser.
+      if (!coarse && prefs.quality === 'Auto' && elapsed > 0.12 && Number.isFinite(lastLobby)) {
+        if (++lobbyStalls >= 2) {
+          lower();
+          lobbyStalls = 0;
+          lastLobby = -Infinity;
+        }
+        yieldLobby = 4;
+      }
+      if (yieldLobby > 0 && Number.isFinite(lastLobby)) yieldLobby--;
+      else if (now - lastLobby >= (showroom.only ? 125 : 50)) {
+        showroom.draw(renderer, calm() ? 0 : now / 1000, aspect, !!launch);
+        lastLobby = now;
+      }
+      launch?.classList.add('open');
+    }
   }
   if (play !== lastGame) {
     if (play) {

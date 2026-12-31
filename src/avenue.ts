@@ -4,28 +4,34 @@ import { bake, glow } from './bake.ts';
 import { box, lettering, paint, TRAFFIC } from './models.ts';
 import { oval, navy, white, red, gold, silver, glass, rubber, cylinder } from './depot.ts';
 import { calm, prefs } from './crew.ts';
-import type { Car } from './traffic.ts';
+import { signalDelay, type Car } from './traffic.ts';
 
-// The whole street including moving traffic uses the same projection in the distance.
-// Steering, pickup and collision coordinates remain straight within the reaction zone.
-export function bends() {
+// Collision coordinates are measured along and across the road. Project each
+// lane, vehicle and pickup into the same curved world with the truck at z=0.
+export function bends(level: number) {
   const amount = { value: 0 },
-    copies = new Map<Material, Material>();
+    phase = { value: 0 },
+    rate = 0.013 + level * 0.00087;
+  const copies = new Map<Material, Material>();
   function curved(m: Material) {
     let copy = copies.get(m);
     if (!copy) {
       copy = m.clone();
+      copy.customProgramCacheKey = () => 'avenue-' + level;
       copy.onBeforeCompile = (shader) => {
-        shader.uniforms.avenue = amount;
+        shader.uniforms.roadPhase = phase;
+        shader.uniforms.roadWidth = amount;
         shader.vertexShader =
-          'uniform float avenue;\n' +
+          'uniform float roadPhase;uniform float roadWidth;\n' +
           shader.vertexShader.replace(
             '#include <project_vertex>',
             `
-         #include <project_vertex>
-         float ahead=max(0.,-mvPosition.z-22.);
-         gl_Position.x+=projectionMatrix[0][0]*avenue*ahead*ahead;
-       `,
+          #include <project_vertex>
+          float roadZ=(modelMatrix*vec4(transformed,1.)).z;
+          float shift=roadWidth*(sin(roadPhase-roadZ*${rate.toFixed(6)})-sin(roadPhase));
+          mvPosition.xyz+=mat3(viewMatrix)*vec3(shift,0.,0.);
+          gl_Position=projectionMatrix*mvPosition;
+        `,
           );
       };
       copies.set(m, copy);
@@ -40,7 +46,12 @@ export function bends() {
           o.material = Array.isArray(o.material) ? o.material.map(curved) : curved(o.material);
         }
       }),
-    update: (distance: number) => (amount.value = calm() ? 0 : 0.00139 * Math.sin(distance * 0.013)),
+    update: (distance: number) => {
+      phase.value = distance * rate + level;
+      amount.value = calm() ? 0 : Math.min(1, Math.max(0, (distance - 20) / 32)) * (3.7 + 0.16 * level);
+    },
+    offset: (ahead: number) => amount.value * (Math.sin(phase.value + ahead * rate) - Math.sin(phase.value)),
+    heading: (ahead: number) => -Math.atan(amount.value * rate * Math.cos(phase.value + ahead * rate)),
   };
 }
 export function extraBlock(block: Group, parts: Group, piece: number, level: number, little: boolean, night: boolean) {
@@ -170,10 +181,19 @@ export function extraBlock(block: Group, parts: Group, piece: number, level: num
     gull.position.set(16 * Math.sin(t * 0.55 + piece), 7.1 + Math.sin(t), -21);
     gull.children.forEach((w, i) => (w.rotation.z = (i ? 1 : -1) * Math.sin(10 * t) * 0.62));
     const crossing = block.position.z - 5.5;
-    const progress = Math.min(1, Math.max(0, (crossing + 114) / 70));
+    const progress = Math.min(1, Math.max(0, (crossing + 120) / 62));
     light.material instanceof MeshBasicMaterial && light.material.color.set(progress < 0.83 ? '#29f9a4' : '#f64c38');
-    taxi.rotation.y = (s * Math.PI) / 2;
-    taxi.position.copy(p.set(s * (26 - 52 * progress), 0, -5.5));
+    if (piece % 2) {
+      // Turn onto the far curb lane, outside the path reserved for the player.
+      const turn = (Math.min(1, Math.max(0, (progress - 0.38) / 0.33)) * Math.PI) / 2;
+      const start = Math.max(0, 0.38 - progress) * 33;
+      const exit = Math.max(0, progress - 0.71) * 42;
+      taxi.rotation.y = s * (Math.PI / 2 - turn);
+      taxi.position.copy(p.set(s * (12.3 + start - 5 * Math.sin(turn)), 0, -5.5 - 5 * (1 - Math.cos(turn)) - exit));
+    } else {
+      taxi.rotation.y = (s * Math.PI) / 2;
+      taxi.position.copy(p.set(s * (26 - 52 * progress), 0, -5.5));
+    }
     train.position.set(37 - ((t * 11 + piece * 20) % 98), 10.4, -39);
   };
 }
@@ -208,15 +228,16 @@ export function signals(model: Group) {
     );
   model.add(lights);
   return (c: Car, d: number, t: number) => {
+    const stopping = signalDelay(c, d + 5) > 0;
     const move = c.from !== c.to && d >= c.turnStart - 12 && d <= c.turnEnd;
     const parked = c.kind === 'pull' && d > c.turnEnd;
-    lights.visible = move || parked || c.kind === 'stuck';
+    lights.visible = stopping || move || parked || c.kind === 'stuck';
     for (const [n, l] of lights.children.entries())
       l.visible =
         n % 2
           ? c.kind === 'pull'
             ? d >= c.meet - 25
-            : c.kind === 'stuck' || d < c.turnStart + 7
-          : !parked && (prefs.steady || Math.sin(t * 9) > 0) && (c.kind === 'stuck' || n < 2 === c.from > c.to);
+            : stopping || c.kind === 'stuck' || d < c.turnStart + 7
+          : !stopping && !parked && (prefs.steady || Math.sin(t * 9) > 0) && (c.kind === 'stuck' || n < 2 === c.from > c.to);
   };
 }

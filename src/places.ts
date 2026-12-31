@@ -1,3 +1,4 @@
+import { blockLife } from './blocks.ts';
 import { BLOCK_LENGTH } from './road.ts';
 import { Person } from './person.ts';
 import { calm, prefs } from './crew.ts';
@@ -93,7 +94,9 @@ export function ground(
   z: number,
   more: { color?: string; normal?: boolean; roughness?: number } = {},
 ): Mesh {
-  const shape = new PlaneGeometry(w, l).rotateX(-Math.PI / 2).translate(x, 0, z);
+  const shape = new PlaneGeometry(w, l, 1, l === BLOCK_LENGTH || l === BLOCK_LENGTH - 11 ? 14 : 1)
+    .rotateX(-Math.PI / 2)
+    .translate(x, 0, z);
   const spots = shape.getAttribute('position');
   const uv = shape.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, spots.getX(i) / size, spots.getZ(i) / size);
@@ -187,6 +190,7 @@ function building(
   const house = new Mesh(wallBox(deep, height, length), wallMaterial(style, look.night));
   house.position.set(x, SHOP_HEIGHT + height / 2, middle);
   house.castShadow = house.receiveShadow = true;
+  house.name = 'highRise';
   block.add(house);
   const top = SHOP_HEIGHT + height;
   const shop = paint(SHOPS[Math.floor(rand() * SHOPS.length)]!, 0.55);
@@ -328,7 +332,7 @@ export const shopGlass = (night: boolean) =>
   });
 
 /** An avenue. Each piece is one block with a crossing at its near end. */
-function city(weather: Weather, level = 1, season: Season = 'Summer', little = false): Place {
+function city(weather: Weather, route = 1, season: Season = 'Summer', little = false): Place {
   const updates: ((t: number) => void)[] = [];
   const gap = BLOCK_LENGTH;
   const poolCanvas = document.createElement('canvas');
@@ -352,7 +356,8 @@ function city(weather: Weather, level = 1, season: Season = 'Summer', little = f
   const look: Look = { night, glass: shopGlass(night) };
   const wet = weather === 'rain' ? 0.28 : 0.93;
   const line = paint('#cfd0cc', 0.85);
-  const pieces = Array.from({ length: 4 }, (_, piece) => {
+  const pieces = Array.from({ length: little ? 6 : 4 }, (_, piece) => {
+    const level = little ? [1, 2, 5, 4, 7, 9][piece]! : route;
     const rand = random(piece + 40 + level * 15);
     const parts = new Group();
     const block = new Group();
@@ -416,12 +421,32 @@ function city(weather: Weather, level = 1, season: Season = 'Summer', little = f
     block.add(trees(spots, piece + 5));
     for (let x = -KERB_LINE + 0.8; x < KERB_LINE; x += 1.25)
       for (const z of [-1.2, -cross + 1.4]) parts.add(box(0.62, 0.02, 2, line, x, 0.012, z));
-    for (let z = -cross - 3; z > -gap; z -= 6.5) for (const x of [-3, 0, 3]) parts.add(box(0.14, 0.02, 2.6, line, x, 0.012, z));
+    for (let z = -cross - 3; z > -gap; z -= 6.5)
+      for (const x of [-3, 0, 3]) {
+        const worn = rand() > 0.57;
+        parts.add(box(worn ? 0.11 : 0.14, 0.02, worn ? 1.63 : 2.6, line, x, 0.012, z + (worn ? 0.48 : 0)));
+        if (worn) parts.add(box(0.105, 0.019, 0.68, line, x + 0.016, 0.012, z - 0.93));
+      }
     for (const x of [-6.2, 6.2]) parts.add(box(0.12, 0.02, gap - cross - 2, line, x, 0.012, -cross - (gap - cross) / 2));
     const cover = new Mesh(new CylinderGeometry(0.42, 0.42, 0.03, 20), paint('#3b3d40', 0.6, 0.5));
     cover.position.set(1.4, 0.008, -34);
     parts.add(cover);
+    updates.push(blockLife(block, parts, piece, level, night, little));
     updates.push(dressBlock(block, parts, piece, level, season, little, night));
+    const facades = block.children.filter((item): item is Mesh => item instanceof Mesh && item.name === 'highRise');
+    const skyline = new Group();
+    for (const house of facades) {
+      const volume = new Mesh(house.geometry, paint(night ? '#343b51' : '#867d77'));
+      volume.position.copy(house.position);
+      skyline.add(volume);
+    }
+    const low = bake(skyline);
+    block.add(low);
+    updates.push(() => {
+      const far = block.position.z < (prefs.quality === 'Speed' ? -52 : -82);
+      low.visible = far;
+      for (const house of facades) house.visible = !far;
+    });
     return block.add(bake(parts));
   });
   return { pieces, gap, animate: (t) => updates.forEach((fn) => fn(t)) };
@@ -476,20 +501,46 @@ function cloudPictures(weather: Weather): SpriteMaterial[] {
 const SKY_DEPTH = 34;
 
 /** Clouds beside the way, with fields, woods, roads and small towns far below. */
-function sky(weather: Weather, level = 1, season: Season = 'Summer'): Place {
+function sky(weather: Weather, route = 1, season: Season = 'Summer', little = false): Place {
   const updates: ((t: number) => void)[] = [];
   const gap = 60;
   const night = weather === 'night' || weather === 'dusk';
   const pictures = cloudPictures(weather);
   const pieces = Array.from({ length: 5 }, (_, piece) => {
+    const level = little ? [1, 4, 10, 8, 5][piece]! : route;
     const rand = random(piece + 70);
     const group = new Group();
+    const area = land(piece, gap, night, level, season);
     for (let n = 0; n < (weather === 'rain' ? 12 : 7); n++) {
       const cloud = new Sprite(pictures[Math.floor(rand() * 4)]);
       const size = 14 + rand() * 14;
       cloud.scale.set(size * (rand() < 0.5 ? -1 : 1), size / 2, 1);
       cloud.position.set((n % 2 ? 1 : -1) * (19 + rand() * 26), rand() * 17 - 12, -rand() * gap);
       group.add(cloud);
+      // A projected copy of the very same cloud texture travels with each low bank.
+      const base = cloud.position.x;
+      const shade =
+        n < 4
+          ? new Mesh(
+              new PlaneGeometry(size, size * 0.54).rotateX(-Math.PI / 2),
+              new MeshBasicMaterial({
+                map: cloud.material.map,
+                transparent: true,
+                depthWrite: false,
+                opacity: 0.26,
+                color: '#0b1725',
+              }),
+            )
+          : null;
+      if (shade) {
+        shade.position.set(base, 0.23, cloud.position.z);
+        area.add(shade);
+      }
+      updates.push((t) => {
+        const drift = calm() ? 0 : Math.sin(t * (weather === 'rain' ? 0.19 : 0.084) + n + piece) * 8;
+        cloud.position.x = base + drift;
+        if (shade) shade.position.x = cloud.position.x + 4;
+      });
     }
     if (piece === 2 || piece === 4) {
       const mist = new Sprite(pictures[0]!.clone());
@@ -502,14 +553,17 @@ function sky(weather: Weather, level = 1, season: Season = 'Summer'): Place {
         mist.position.x = 4 * Math.sin(t * 0.24);
       });
     }
-    const area = land(piece, gap, night);
+
     updates.push(landscape(area, level, piece, season));
     return group.add(area);
   });
   return { pieces, gap, animate: (t) => updates.forEach((fn) => fn(t)) };
 }
 
-function land(piece: number, gap: number, night: boolean): Group {
+function land(piece: number, gap: number, night: boolean, level: number, season: Season): Group {
+  const dunes = level === 10 && piece >= 1 && piece <= 3 && season !== 'Winter' && season !== 'Holiday';
+  const coast = [3, 4, 6, 9].includes(level);
+  const sand = ['#e9bc77', '#dca05f', '#edc182', '#dfac6c'];
   const rand = random(piece + 90);
   const group = new Group();
   group.name = 'land';
@@ -517,14 +571,25 @@ function land(piece: number, gap: number, night: boolean): Group {
   const fields: BufferGeometry[] = [];
   for (let x = -140; x < 140; x += 20)
     for (let z = 0; z < gap; z += 20) {
-      const shape = new PlaneGeometry(20, 20).rotateX(-Math.PI / 2).translate(x + 10, 0, -z - 10);
+      const shape = new PlaneGeometry(20, 20, 5, 5).rotateX(-Math.PI / 2).translate(x + 10, 0, -z - 10);
       const uv = shape.getAttribute('uv');
       const spots = shape.getAttribute('position');
       const turned = rand() < 0.5;
       // Ploughed rows run one way or the other.
-      for (let i = 0; i < 4; i++) uv.setXY(i, spots.getX(i) / (turned ? 30 : 7), spots.getZ(i) / (turned ? 7 : 30));
-      const { r, g, b } = paint(greens[Math.floor(rand() * greens.length)]!).color;
-      shape.setAttribute('color', new Float32BufferAttribute(Array.from({ length: 4 }, () => [r, g, b]).flat(), 3));
+      for (let i = 0; i < spots.count; i++) {
+        const u = spots.getX(i),
+          v = spots.getZ(i);
+        uv.setXY(i, u / (turned ? 30 : 7), v / (turned ? 7 : 30));
+        // Keep the runway, roads and settlements level. Periodic ridges match across all five tile seams.
+        if (coast && u > 0) continue;
+        const a = ((piece * gap - v) * Math.PI * 2) / (gap * 5);
+        const t = Math.min(1, Math.max(0, (Math.abs(u) - 68) / 35));
+        spots.setY(i, t * t * (6 + 3 * Math.sin(5 * a + u * 0.057) + 2 * Math.cos(8 * a - u * 0.13)));
+      }
+      shape.computeVertexNormals();
+      const palette = dunes ? sand : greens;
+      const { r, g, b } = paint(palette[Math.floor(rand() * palette.length)]!).color;
+      shape.setAttribute('color', new Float32BufferAttribute(Array.from({ length: spots.count }, () => [r, g, b]).flat(), 3));
       fields.push(shape);
     }
   const map = texture('grass');
@@ -545,6 +610,7 @@ function land(piece: number, gap: number, night: boolean): Group {
   for (let x = -140; x < 140; x += 20)
     for (let z = 0; z < gap; z += 20) {
       // Hedges along the fields, small woods, and farm houses.
+      if (dunes || Math.abs(x + 10) > 68 || (coast && x >= 30)) continue;
       const to = Math.abs(x + 10) < 65 ? homes : parts;
       if (rand() < 0.6) parts.add(box(19, 0.7, 0.7, wood, x + 10, 0.35, -z - 0.3));
       if (rand() < 0.3)

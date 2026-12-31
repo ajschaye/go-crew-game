@@ -169,7 +169,7 @@ export function airframe(ride: Group, scene: Scene) {
       sounds.rush(0.21);
     }
     if (lastHeight < 17 !== h < 17) sounds.gear();
-    if (lastHeight < 25 !== h < 25) sounds.motor();
+    if (lastHeight < 25 !== h < 25) sounds.flaps();
     lastHeight = h;
     smoke.visible = puff > 0;
     if (puff) {
@@ -189,15 +189,47 @@ export function taxiPath(ride: Group, d: Drive) {
     const back = smooth(dist / 3),
       taxi = smooth((dist - 3) / 11);
     ride.position.z = (2.45 * back + Math.min(dist, 3)) * (1 - taxi);
-    ride.position.x += 4.6 * (1 - taxi);
+    ride.position.x = ride.position.x * taxi + 4.6 * (1 - taxi);
     ride.rotation.y += Math.sin(taxi * Math.PI) * 0.48;
   } else {
     ride.position.z = 0;
     if (d.stopAt !== null) {
       const to = d.stopAt - d.distance;
       const gate = 1 - smooth(to / 9);
-      ride.position.x = ride.position.x * smooth(to / 34) + gate * 5.3;
+      ride.position.x = ride.position.x * smooth(to / 34) + gate * 7.26;
       ride.rotation.y -= gate * 0.98;
     }
   }
+}
+
+/** The towbar stays on the nose gear through pushback, then the tractor
+ * clears the taxiway before the child starts steering down the runway. */
+export function tug(scene: Scene) {
+  const rig = new Group(),
+    amber = glow('#ffaf26');
+  rig.add(
+    box(1.47, 0.51, 1.86, gold, 0, 0.38, 0),
+    box(1.32, 0.54, 0.94, navy, 0, 0.85, -0.31),
+    box(1.45, 0.12, 1.1, white, 0, 1.19, -0.31),
+    cylinder(amber, 0.088, 0.18, 0.45, 1.34, -0.37),
+    box(0.11, 0.09, 1.2, silver, 0, 0.21, 1.32),
+  );
+  for (const s of [-1, 1]) {
+    rig.add(box(0.29, 0.12, 0.04, amber, s * 0.42, 0.48, 0.94));
+    for (const z of [-0.61, 0.61]) {
+      const wheel = cylinder(rubber, 0.24, 0.14, s * 0.73, 0.25, z);
+      wheel.rotation.z = 1.57;
+      rig.add(wheel);
+    }
+  }
+  const truck = bake(rig);
+  scene.add(truck);
+  return (plane: Group, d: Drive) => {
+    const m = d.distance - d.legStart;
+    truck.visible = d.stopAt === null && m < 20;
+    if (!truck.visible) return;
+    const away = smooth((m - 3) / 7);
+    truck.position.set(4.6 + away * 9, 0.012, plane.position.z - 3.74 - 2.4 * away + Math.max(0, m - 9));
+    truck.rotation.y = -1.47 * away;
+  };
 }

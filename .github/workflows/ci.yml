@@ -31,4 +31,4 @@ jobs:
       - name: Check touch play and layouts in WebKit
         env:
           CREW_WEBKIT: '1'
-        run: npx playwright test --workers=1 -g 'custom two-player|the plane lands|ground crew guides|route illustrations|hard fire crew|explorers can|holding a side|yellow circle|a child can walk'
+        run: npx playwright test --workers=1 -g 'custom two-player|the plane lands|ground crew guides|route illustrations|hard fire crew|explorers can|holding a side|yellow circle|a child can walk|walk inside|replay can pause|later gate|hard high-rise|truck and plane sample'
