@@ -14,6 +14,17 @@ concurrency:
 
 jobs:
   check:
+    # Keep WebKit independent and give each half of the Chromium suite
+    # its own time budget on software-rendered runners.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            shard: '1/2'
+          - browser: chromium
+            shard: '2/2'
+          - browser: webkit
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -23,12 +34,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+      - name: Check types and unit tests
+        if: matrix.shard == '1/2'
+        run: npm run typecheck && npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium webkit
-      - run: npm run e2e
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Test in Chromium
+        if: matrix.browser == 'chromium'
+        run: npm run e2e -- --shard=${{ matrix.shard }}
       - name: Check touch play and layouts in WebKit
+        if: matrix.browser == 'webkit'
         env:
           CREW_WEBKIT: '1'
         run: npx playwright test --workers=1 -g 'custom two-player|the plane lands|ground crew guides|route illustrations|hard fire crew|explorers can|holding a side|yellow circle|a child can walk|the child walks the firefighter|walk inside|replay can pause|later gate|hard high-rise|truck and plane sample|tilt takes over|turning or folding|touch the shutter'
