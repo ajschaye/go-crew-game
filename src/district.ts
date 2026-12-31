@@ -7,8 +7,7 @@ import {
   PointsMaterial,
   Float32BufferAttribute,
   BufferGeometry,
-  MeshBasicMaterial,
-} from 'three';
+  MeshBasicMaterial, Color } from 'three';
 import { trail } from './discovery.ts';
 import { extraBlock } from './avenue.ts';
 import { bake, glow } from './bake.ts';
@@ -237,7 +236,7 @@ export function dressBlock(block: Group, parts: Group, piece: number, level: num
   };
 }
 
-export function landscape(land: Group, level: number, index: number, season: Season) {
+export function landscape(land: Group, level: number, index: number, season: Season, tour = false) {
   const rand = random(130 * level + index),
     g = new Group();
   const coast = [3, 4, 6, 9].includes(level);
@@ -251,6 +250,22 @@ export function landscape(land: Group, level: number, index: number, season: Sea
     // The picture is of green grass, and would show through the snow.
     if (snow) material.map = null;
     material.color.set(snow ? '#eef3ff' : '#d89a46');
+    if (snow && tour) {
+      // On the little ones' tour the next land is green, so the grass fades into the snow and out again.
+      const spots = ground.geometry.getAttribute('position');
+      const colours = ground.geometry.getAttribute('color');
+      const [white, grass] = [new Color('#eef3ff'), new Color('#59652f')];
+      for (let i = 0; i < spots.count; i++) {
+        const [x, z] = [spots.getX(i), -spots.getZ(i)];
+        const ragged = 5 * Math.sin(x * 0.21) + 3 * Math.sin(x * 0.47);
+        const edge = Math.min(z, 60 - z);
+        const t = edge < 0.1 ? 0 : Math.min(1, Math.max(0, (edge + ragged) / 20));
+        const c = grass.clone().lerp(white, t * t * (3 - 2 * t));
+        colours.setXYZ(i, c.r, c.g, c.b);
+      }
+      material.vertexColors = true;
+      material.color.set('#ffffff');
+    }
   }
   if (coast) {
     g.add(box(112, 0.16, 60, water, 89, 0.08, -30), box(6, 0.15, 60, paint('#ead4a0'), 31, 0.075, -30));

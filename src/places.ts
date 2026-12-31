@@ -554,7 +554,7 @@ function sky(weather: Weather, route = 1, season: Season = 'Summer', little = fa
       });
     }
 
-    updates.push(landscape(area, level, piece, season));
+    updates.push(landscape(area, level, piece, season, little));
     return group.add(area);
   });
   return { pieces, gap, animate: (t) => updates.forEach((fn) => fn(t)) };
