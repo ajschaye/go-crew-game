@@ -16,7 +16,7 @@ test('route illustrations and mission buttons scale to small screens', async ({ 
     await expect(art).toBeVisible();
     if (browserName === 'chromium') {
       await p.addStyleTag({
-        content: '.atlas .tiles{visibility:hidden!important}.cartography{width:640px;height:128px;left:10%;top:5%}',
+        content: '#readout,.atlas .tiles{visibility:hidden!important}.cartography{width:640px;height:128px;left:10%;top:5%}',
       });
       await expect(art).toHaveScreenshot(vehicle === 'Airplane' ? 'islands.png' : 'city.png', {
         animations: 'disabled',
