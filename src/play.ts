@@ -478,7 +478,7 @@ export class Play {
     bubble.hidden = !head;
     if (!head) return;
     const [w, high] = [bubble.offsetWidth, bubble.offsetHeight];
-    const x = Math.min(innerWidth - w - 16, Math.max(16, head.x - w / 2));
+    let x = Math.min(innerWidth - w - 16, Math.max(16, head.x - w / 2));
     // Below the row at the top, and above the button at the bottom.
     let y = Math.min(innerHeight - high - 120, Math.max(78, head.y - high - 18));
     if (!this.pointer.layer.hidden) {
@@ -492,6 +492,19 @@ export class Play {
           bubble.hidden = true;
           return;
         }
+      }
+    }
+    // Touch browsers may direct even a near miss to the speech button.
+    // Reserve a finger-width margin around the tool, including the bubble tail.
+    const target = this.arrival!.toolPoint();
+    if (target && target.x > x - 90 && target.x < x + w + 90 && target.y > y - 90 && target.y < y + high + 105) {
+      if (target.y - high - 105 >= 78) y = target.y - high - 105;
+      else if (target.x + w + 106 <= innerWidth) x = target.x + 90;
+      else if (target.x - w - 106 >= 0) x = target.x - w - 90;
+      else if (target.y + 90 + high < innerHeight - 110) y = target.y + 90;
+      else {
+        bubble.hidden = true;
+        return;
       }
     }
     bubble.style.transform = `translate(${x}px, ${y}px)`;

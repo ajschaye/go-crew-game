@@ -78,7 +78,7 @@ export class Arrival {
   pointToCircle(guide: Wayfinder) {
     if (!this.active || this.extra.waiting(this.job)) return guide.hide();
     this.camera.updateMatrixWorld();
-    guide.update(this.job, this.camera);
+    guide.update(this.job, this.camera, this.crew.position);
   }
   /** Set while the child is in control. */
   active = false;
@@ -223,18 +223,20 @@ export class Arrival {
   private touchXY = new Vector2();
   private impact = new Vector3();
   private wallPlane = new Plane(new Vector3(0, 0, 1), -WALL_Z);
-  private nearObject(e: PointerEvent, x: number, y: number, z: number) {
-    const p = this.hitPoint.set(x, y, z).project(this.camera);
-    return Math.abs(((p.x + 1) * innerWidth) / 2 - e.clientX) < 82 && Math.abs(((1 - p.y) * innerHeight) / 2 - e.clientY) < 82;
-  }
-  private tapEquipment(e: PointerEvent) {
+  /** Shared by the hit test and dialogue layout so a caption cannot
+   * intercept taps on the equipment or person needing help. */
+  toolPoint(): { x: number; y: number } | undefined {
     const job = this.job,
       step = current(job);
+    const project = (x: number, y: number, z: number) => {
+      const p = this.hitPoint.set(x, y, z).project(this.camera);
+      return { x: ((p.x + 1) * innerWidth) / 2, y: ((1 - p.y) * innerHeight) / 2 };
+    };
     if (this.extra.waiting(job)) {
       const target = this.extra.location(job);
-      return !!target && this.nearObject(e, ...target) && this.extra.tapTool(job);
+      return target && project(...target);
     }
-    if (!step || !this.isNear() || !this.activate || (job.hard && (step.id === 'bags' || step.id === 'load'))) return false;
+    if (!step || !this.isNear() || !this.activate || (job.hard && (step.id === 'bags' || step.id === 'load'))) return;
     const targets: Partial<Record<StepId, [number, number, number]>> = {
       off: [DOOR.x, DOOR.y + 0.8, DOOR.z],
       close: [DOOR.x, DOOR.y + 0.8, DOOR.z],
@@ -247,8 +249,13 @@ export class Arrival {
       aid: [SEAT.x, 1, SEAT.z],
     };
     const target = targets[step.id] ?? ([step.at.x, 1.28, step.at.z - 0.5] as [number, number, number]);
-    if (!this.nearObject(e, ...target)) return false;
-    this.activate();
+    return project(...target);
+  }
+  private tapEquipment(e: PointerEvent) {
+    const point = this.toolPoint();
+    if (!point || Math.abs(point.x - e.clientX) >= 82 || Math.abs(point.y - e.clientY) >= 82) return false;
+    if (this.extra.waiting(this.job)) return this.extra.tapTool(this.job);
+    this.activate?.();
     return true;
   }
   private point(e: PointerEvent): void {
@@ -438,8 +445,6 @@ export class Arrival {
   }
   frame(renderer: WebGLRenderer, seconds: number, dt: number, aspect: number): void {
     this.advance(seconds, dt);
-    const zoom = this.wide ? 0.74 : 1;
-    this.camera.zoom += (zoom - this.camera.zoom) * (calm() ? 1 : 1 - Math.exp(-dt * 12));
     this.framing.update(
       dt,
       aspect,
@@ -451,6 +456,7 @@ export class Arrival {
       this.truck,
       this.balcony,
       this.bucketView,
+      this.wide,
     );
     useSky(renderer, this.scene, this.weather);
     renderer.render(this.scene, this.camera);

@@ -6,10 +6,17 @@ The production branch was fast-forwarded from `2fdace6` to `9eeb4b1`. [GitHub ru
 
 For the save check, an isolated Chromium context first served the earlier release files on the production origin and seeded two synthetic version 3 profiles. With interception removed, the browser loaded the public release. The saved Easy and Hard progress, yellow arrow, wider camera and hose interaction were checked there. This did not touch the family’s browser data.
 
+## Walking and camera update
+
+The public game moved to `7fc287d` for walking guidance and `acf3f8c` for aircraft framing. [Release checks](https://github.com/ajschaye/go-crew-game/actions/runs/52874787992) track the latest build. The public Vercel alias points to `dpl_3fT4hUX4taY4vj7WeWb1iYhww1VV`.
+
+The camera tests project the rim of every walking circle in both views at six phone and tablet sizes. They also check that the plane door stays below the top controls. Browser checks cover zoom during the stop, asking the arrow to walk to the car and return, and walking back from the far edge of the airport in portrait orientation. Recheck with the physical Safari toolbars on each device.
+
 ## Follow-up branch
 
-These changes ship separately on `go-crew-2`. Check the individual commit in Actions for the status of the follow-up suite. The release run above covers only the version on main.
+These changes ship separately on `go-crew-2`. Check the individual commit in Actions for the status of the follow-up suite. The release runs above cover the production branch.
 
+- `e2e/equipment.spec.ts` tests the truck, door, passenger, bandages, balcony, pump, hydrant, airport door and baggage equipment with touch input. The ladder test supplies the hose aim, and the pet and family tests start at their special steps.
 - `tests/followup.test.ts` checks the airport task matrix, traffic light release, audio locations, voice coverage and crowd movement.
 - `e2e/upgrade.spec.ts` checks the gear room, terminal, cabin, replay controls, late airport signals, advanced fire checks, and map and equipment bay pixels. Set `VERIFY_FILM=1` in Chromium to require a working media encoder during the replay check.
 - With a local build running on port 4173, `node scripts/soak.mjs trip-report.csv` checks 12 alternating trips. Set `CREW_SOAK_SECONDS` and `CREW_SOAK_CYCLES` to change the session. Reports include JavaScript heap after explicit garbage collection, graphics resource peaks and page errors. The reduced-resolution software renderer cannot establish real-device frame rates.
@@ -32,7 +39,7 @@ The family’s numbered plan and 12 extras are indexed in [the item review](WISH
 
 ## Finding the next circle
 
-Open **Crew Base → Practice → Hose**. The arrow follows the current ring and stays clear of the action row. Tap the magnifying glass in the upper left, pause and resume, and use the arrow to reach the truck. After picking up the hose the arrow changes sides. Try **Practice → Bags** on a narrow screen and walk away from the aircraft. The arrow will point back from the screen edge. The positioning rules are in `tests/wayfinder.test.ts`. The landscape and portrait touch scenarios are in `e2e/upgrade.spec.ts`.
+Open **Crew Base → Practice → Cutters**. Walk to the truck and take the tool. The arrow should point right from your firefighter, with dots leading to the car. In both camera views the entire circle should be visible above the action button. Tap the arrow, open the door twice, then help the passenger. Check that the arrow now points left toward the truck and tap it to return. Check that changing zoom does not cancel the walk. Repeat **Practice → Bags** in portrait. The route rules are in `tests/wayfinder.test.ts` and touch scenarios are in `e2e/navigation.spec.ts` and `e2e/upgrade.spec.ts`.
 
 ## Repeated trips
 
